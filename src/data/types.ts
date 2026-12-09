@@ -53,7 +53,7 @@ export interface Trailer {
   mot_date: string | null; mot_text: string | null; location: string | null; status: string | null; sales_rep: string | null;
   customer: string | null; tab: string | null; sold: boolean; on_sales_order: boolean;
   hire_customer: string | null; hire_rate: number | null; on_hire: boolean; hire_salesman: string | null;
-  keys: string[]; updated_at?: string;
+  keys: string[]; updated_at?: string; supplier?: string | null;
   /** On the stock sheet without an STC number yet, as new builds are. stc_no is then NOSTC- and its chassis or C number. */
   no_stc?: boolean;
 }
@@ -77,6 +77,10 @@ export interface Check {
   axles: number | null; tailLift: boolean; rearDoors: boolean;
   customer: string; customerSource: 'stock' | 'fleet' | 'typed'; collectingReg: string; accountNo: string; orderNo: string;
   ratePerWeek: string; rateSource: 'fleet' | 'typed'; replacementValue: string;
+  /** Check in only: back from a customer, or newly bought (then customer holds the supplier). */
+  inReason?: 'return' | 'new' | null;
+  /** Check in only: the customer (or supplier) brought it, so nobody of ours collected it. */
+  droppedOff?: boolean;
   flags: { notYourTrailer?: string; unexpected?: boolean; wrongSite?: string; atSupplier?: string; delivery?: boolean; motExpired?: string; notOnSheet?: boolean; noStcNumber?: boolean; repeat?: string };
   configVersion: number; status: CheckStatus; version: number; parentId: string | null;
   damageAnswer: 'none' | 'yes' | null; pins: DamagePin[]; oldPins: OldPin[]; nextPin: number;

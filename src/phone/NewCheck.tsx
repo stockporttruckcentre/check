@@ -219,12 +219,18 @@ function Find() {
     if (done && done.direction === direction) flags.repeat = done.ref || done.at;
     /* On hire: going out, it goes to that customer; coming in, it comes back from them. */
     const hire = t?.on_hire && t.hire_customer;
+    /* Check in: on hire means it is coming back; with the supplier means it is newly bought. Otherwise the person picks. */
+    const inReason: 'return' | 'new' | null = direction !== 'IN' ? null : t?.on_hire ? 'return' : t && atSupplier(t) ? 'new' : null;
     const c: Check = {
       id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: depotList.find((d) => d.name === site)?.id || '', siteName: site,
       direction, stcNo: t ? t.stc_no : typedNo(q), cNo: t?.c_no || null, onStockSheet: !!t, trailer: t, trailerType: type,
       axles: t?.axle_count || null, tailLift: tailLiftFitted(t), rearDoors: rearDoorsFitted(t),
-      customer: (hire ? t!.hire_customer : t?.customer) || '', customerSource: hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
-      collectingReg: '', accountNo: '', orderNo: '', ratePerWeek: hire && t!.hire_rate ? '£' + t!.hire_rate : '', rateSource: hire && t!.hire_rate ? 'fleet' : 'typed', replacementValue: '',
+      customer: (inReason === 'new' ? t?.supplier : hire ? t!.hire_customer : t?.customer) || '',
+      customerSource: inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
+      collectingReg: '', accountNo: '', orderNo: '',
+      /* Hire details are for a trailer going out. Coming in, nothing is filled. */
+      ratePerWeek: direction === 'OUT' && hire && t!.hire_rate ? '£' + t!.hire_rate : '', rateSource: direction === 'OUT' && hire && t!.hire_rate ? 'fleet' : 'typed', replacementValue: '',
+      inReason: direction === 'IN' ? inReason : null, droppedOff: false,
       flags, configVersion: number, status: 'draft', version: 1, parentId: null,
       damageAnswer: null, pins: [], oldPins, nextPin: 1, items: {}, tyres: {}, readings: {}, readingNotes: {}, straps: null, seal: '', doorsLock: false, cleanliness: null,
       signature: null, signedAt: null, notes: '', createdAt: now, updatedAt: now, sentAt: null, currentStep: 'trailer', corrections: [],

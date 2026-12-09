@@ -147,27 +147,59 @@ export function Customer() {
   const c = x.check;
   const photosTaken = x.photos.some((p) => !p.removedAt);
   const tag = c.customerSource === 'stock' ? srcTag('Stock sheet', true) : c.customerSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in');
+  const inn = c.direction === 'IN', fromNew = inn && c.inReason === 'new';
   const go = (s: StepId | 'review') => nav('/check/' + c.id + '/' + (s === 'review' ? 'review' : STEP_PATH[s]));
   return (
     <div style={css(screen)}>
-      {bar('Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
+      {bar(inn ? 'Where it’s from' : 'Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
       {scroll(<>
-        <Field id="cust" label="Customer" req tag={tag} value={c.customer} onChange={(v) => x.update((d) => { d.customer = v; if (d.customerSource !== 'typed' && v !== (d.trailer?.hire_customer || d.trailer?.customer)) d.customerSource = 'typed'; })} />
+        {inn ? <div role="radiogroup" aria-label="Where is it coming from?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
+          {([['return', 'Returning from customer'], ['new', 'Newly purchased']] as const).map(([k, label]) => {
+            const on = c.inReason === k;
+            return <button key={k} type="button" role="radio" aria-checked={on} className="k-tap k-reset"
+              onClick={() => x.update((d) => {
+                if (d.inReason === k) return;
+                d.inReason = k;
+                /* Swap in what the sheets say for this kind of arrival, unless they typed their own. */
+                if (d.customerSource !== 'typed' || !d.customer.trim()) {
+                  const t = d.trailer;
+                  d.customer = (k === 'new' ? t?.supplier : (t?.on_hire && t.hire_customer) || t?.customer) || '';
+                  d.customerSource = !d.customer ? 'typed' : k === 'new' ? 'stock' : t?.on_hire && t.hire_customer ? 'fleet' : 'stock';
+                }
+              })}
+              style={css('min-height:64px;border-radius:8px;border:' + (on ? 3 : 2) + 'px solid ' + (on ? N : '#A3A39D') + ';background:' + (on ? N : W) + ';color:' + (on ? W : N) + ';display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;font-weight:700;font-size:16px;line-height:1.2;padding:6px')}>
+              {on ? ic('tick', 18, W, 3) : null}{label}
+            </button>;
+          })}
+        </div> : null}
+        {inn && !c.inReason ? <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>Pick one to carry on.</div> : null}
+        {!inn || c.inReason ? <Field id="cust" label={fromNew ? 'Supplier' : 'Customer'} req={!fromNew} ph={fromNew ? 'Optional' : undefined} tag={tag} value={c.customer}
+          onChange={(v) => x.update((d) => { d.customer = v; if (d.customerSource !== 'typed' && v !== (fromNew ? d.trailer?.supplier : d.trailer?.hire_customer || d.trailer?.customer)) d.customerSource = 'typed'; })} /> : null}
         <div style={css('display:flex;flex-direction:column;gap:6px')}>
-          <label htmlFor="reg" style={css('font-weight:700;font-size:15px')}>Collecting vehicle reg <span style={css('color:' + R)}>*</span></label>
-          <div style={css('min-height:56px;display:flex;align-items:center;padding:0 14px;border-radius:8px;background:' + W + ';border:2px solid #A3A39D')}>
-            {plate(<input id="reg" value={c.collectingReg} onChange={(e) => x.update((d) => { d.collectingReg = e.target.value.toUpperCase(); })} autoCapitalize="characters" autoComplete="off" placeholder="MX19 KLA"
-              style={css('width:7.5em;border:0;outline:none;background:transparent;font:inherit;letter-spacing:inherit;color:#111')} />, 1)}
+          <label htmlFor="reg" style={css('font-weight:700;font-size:15px')}>Collecting vehicle reg <span style={css('font-weight:400;color:' + SU)}>Optional</span></label>
+          <div style={css('display:flex;gap:10px;align-items:stretch')}>
+            {inn ? <button type="button" role="checkbox" aria-checked={!!c.droppedOff} className="k-tap k-reset" onClick={() => x.update((d) => { d.droppedOff = !d.droppedOff; })}
+              style={css('flex:none;max-width:48%;min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (c.droppedOff ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
+              <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (c.droppedOff ? G : N) + ';background:' + (c.droppedOff ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{c.droppedOff ? ic('tick', 18, W, 3) : null}</span>
+              <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>{fromNew ? 'Supplier dropped off' : 'Customer dropped off'}</span>
+            </button> : null}
+            <div style={css('flex:1;min-width:0;overflow:hidden;min-height:56px;display:flex;align-items:center;padding:0 10px;border-radius:8px;background:' + (c.droppedOff ? '#EFEFEC' : W) + ';border:2px solid #A3A39D')}>
+              {plate(<input id="reg" value={c.droppedOff ? '' : c.collectingReg} disabled={!!c.droppedOff} title={c.droppedOff ? 'Not needed: it was dropped off' : undefined}
+                onChange={(e) => x.update((d) => { d.collectingReg = e.target.value.toUpperCase(); })} autoCapitalize="characters" autoComplete="off"
+                style={css('width:' + (inn ? '6.2em' : '7.5em') + ';min-width:0;border:0;outline:none;background:transparent;font:inherit;letter-spacing:inherit;color:#111')} />, inn ? 0.8 : 1)}
+            </div>
           </div>
         </div>
-        <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:8px;display:flex;justify-content:space-between;align-items:center')}>Hire details {c.rateSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in')}</div>
-        <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>All optional. Leave blank if you don&rsquo;t have them.</div>
-        <div style={css('display:grid;grid-template-columns:1fr 1fr;gap:10px')}>
-          <Field id="acc" label="Account no" ph="Optional" value={c.accountNo} onChange={(v) => x.update((d) => { d.accountNo = v; })} autoCap />
-          <Field id="ord" label="Order no" ph="Optional" value={c.orderNo} onChange={(v) => x.update((d) => { d.orderNo = v; })} />
-          <Field id="rate" label="Rate / week" ph="Optional" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
-          <Field id="rep" label="Replace value" ph="Optional" value={c.replacementValue} inputMode="decimal" onChange={(v) => x.update((d) => { d.replacementValue = v; })} />
-        </div>
+        {!inn ? <>
+          <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:8px;display:flex;justify-content:space-between;align-items:center')}>Hire details {c.rateSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in')}</div>
+          <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>All optional. Leave blank if you don&rsquo;t have them.</div>
+          <div style={css('display:grid;grid-template-columns:1fr 1fr;gap:10px')}>
+            <Field id="acc" label="Account no" ph="Optional" value={c.accountNo} onChange={(v) => x.update((d) => { d.accountNo = v; })} autoCap />
+            <Field id="ord" label="Order no" ph="Optional" value={c.orderNo} onChange={(v) => x.update((d) => { d.orderNo = v; })} />
+            <Field id="rate" label="Rate / week" ph="Optional" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
+            <Field id="rep" label="Replace value" ph="Optional" value={c.replacementValue} inputMode="decimal" onChange={(v) => x.update((d) => { d.replacementValue = v; })} />
+          </div>
+        </> : null}
         <div style={css('margin-top:8px')}>
           {btn('Change trailer', 's', { h: 56, onClick: () => nav('/new/' + c.direction.toLowerCase()), ...(photosTaken ? { title: 'Photos are already taken for this trailer' } : {}) })}
         </div>

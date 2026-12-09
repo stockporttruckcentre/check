@@ -128,8 +128,10 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
     if (!s.enabled) continue;
     const st: StepStatus = { id: s.id, name: s.name, sub: '', state: 'todo', missing: [], required: true };
     if (s.id === 'trailer') {
-      if (!c.customer.trim()) st.missing.push({ text: 'No customer', step: 'trailer' });
-      if (!c.collectingReg.trim()) st.missing.push({ text: 'No collecting vehicle reg', step: 'trailer' });
+      /* The collecting reg is optional both ways (from the business): a customer can drop a trailer off.
+         Coming in, say where from; a newly bought one needs no customer. */
+      if (c.direction === 'IN' && !c.inReason) st.missing.push({ text: 'Returning from customer or newly purchased?', step: 'trailer' });
+      if (!(c.direction === 'IN' && c.inReason === 'new') && !c.customer.trim()) st.missing.push({ text: 'No customer', step: 'trailer' });
       st.sub = fleetTag(c) + (c.customer ? ' · ' + c.customer : '');
     } else if (s.id === 'photos') {
       const all = [...shotsFor(c, config), ...tyreShots(c)];

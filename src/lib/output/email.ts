@@ -8,7 +8,7 @@ import type { Check, Config } from '../../data/types';
 import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord } from '../check';
 import { dayMonYear } from '../format';
 import { time } from '../format';
-import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo } from './text';
+import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo, inReasonText, partyLabel, regText } from './text';
 
 /** "C10772 · STC 4418 · 2018 Cartwright curtainsider" */
 function assetLine(c: Check, config: Config): string {
@@ -29,9 +29,10 @@ function damageLine(c: Check): string {
 export function emailRows(c: Check, config: Config): [string, string][] {
   const rows: [string, string][] = [
     ['Asset', assetLine(c, config)],
-    ['Customer', customerLine(c)],
-    ['Collected by', c.collectingReg],
-    ['Rate', rateLong(c)],
+    ['Check in', inReasonText(c)],
+    [partyLabel(c), customerLine(c)],
+    ['Collected by', regText(c)],
+    ['Rate', c.direction === 'IN' ? '' : rateLong(c)],
     ['Checked by', [c.userName, c.siteName, time(when(c))].filter(Boolean).join(', ')],
     ['New damage', damageLine(c)],
     ['Tyres', tyreSummary(c, config)],
