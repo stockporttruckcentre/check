@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { supabase, plainError } from './supabase';
 import { db, kvGet, kvSet, type DeviceUser } from './db';
 import type { Perms } from '../data/types';
+import { SHARED_EMAIL, isShared } from './shared';
 
 export const NO_PERMS: Perms = { do_checks: false, see_unfinished: false, reopen: false, people: false, edit_config: false, publish: false, undo: false, system: false };
 
@@ -58,6 +59,7 @@ export async function sessionLost() {
 export async function signInAgain(): Promise<string | null> {
   const u = state.user;
   if (!u) return null;
+  if (isShared(u)) { await lockPhone(); return null; }   // the code screen signs in again
   const err = await sendCode(u.email);
   if (!err) await lockPhone();
   return err;
@@ -69,8 +71,9 @@ export async function startSession() {
   const resumable = await kvGet<{ personId: string; at: number }>('unlocked');
   /* The app reopening within the idle window goes straight back in (source/05 S_edge, App reopened). */
   const users = await db.users.toArray();
-  if (lastId && resumable && resumable.personId === lastId && Date.now() - resumable.at < 10 * 60 * 1000) {
-    const u = users.find((x) => x.personId === lastId);
+  const lastU = users.find((x) => x.personId === lastId) || null;
+  if (lastId && resumable && resumable.personId === lastId && Date.now() - resumable.at < idleMinutes(lastU, 10) * 60 * 1000) {
+    const u = lastU;
     if (u && u.pinHash) { await activate(u); set({ ready: true }); return; }
   }
   set({ ready: true });
@@ -113,10 +116,50 @@ async function linkSignIn(): Promise<boolean> {
   return !err;
 }
 
+type Me = { person: Record<string, unknown>; role: { id: string; name: string; perms: Perms }; site: { id: string; name: string } | null };
+function deviceUser(d: Me, s: { access_token: string; refresh_token: string; user: { id: string } }, email: string): DeviceUser {
+  return {
+    personId: d.person.id as string, userId: s.user.id, name: d.person.name as string, email,
+    roleId: d.role.id, roleName: d.role.name, perms: d.role.perms, siteId: d.site?.id || null, siteName: d.site?.name || 'All sites',
+    aliases: (d.person.aliases as string[]) || [],
+    session: { access_token: s.access_token, refresh_token: s.refresh_token },
+    pinHash: null, pinSalt: null, pinSetAt: null, lastUsed: new Date().toISOString(), fails: 0, lockedUntil: null,
+  };
+}
+
+/** The company code. Checked on the phone when this phone already holds a sign in (so it works with no
+    signal), otherwise by Supabase as the shared account's password. No lock out: it is a trial. */
+export async function sharedSignIn(code: string): Promise<{ error: string } | { user: DeviceUser }> {
+  const had = (await db.users.toArray()).find((u) => u.email === SHARED_EMAIL);
+  if (had?.session && had.pinHash && (await hashPin(code, had.pinSalt || '')) === had.pinHash) return { user: had };
+  if (!navigator.onLine) return { error: had ? 'That code isn’t right.' : 'This phone needs signal the first time.' };
+  const r = await supabase.auth.signInWithPassword({ email: SHARED_EMAIL, password: code });
+  if (r.error || !r.data.session) return { error: /invalid|credentials/i.test(r.error?.message || '') ? 'That code isn’t right.' : plainError(r.error) };
+  const me = await supabase.rpc('touch_me');
+  if (me.error || !me.data) return { error: 'The shared account isn’t set up. Ask the office.' };
+  const salt = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  const u = { ...deviceUser(me.data as Me, r.data.session, SHARED_EMAIL), pinSalt: salt, pinHash: await hashPin(code, salt), pinSetAt: new Date().toISOString() };
+  await db.users.put(u);
+  return { user: u };
+}
+/** After the code, the person's own name: it goes on every check they do until the app locks. */
+export async function sharedEnter(u: DeviceUser, name: string) {
+  const next = { ...u, name: name.trim() };
+  await db.users.put(next);
+  try {
+    const recent = [next.name, ...(JSON.parse(localStorage.getItem('stc-names') || '[]') as string[]).filter((n) => n.toLowerCase() !== next.name.toLowerCase())].slice(0, 6);
+    localStorage.setItem('stc-names', JSON.stringify(recent));
+  } catch { /* private mode */ }
+  await activate(next);
+}
+export function recentNames(): string[] { try { return JSON.parse(localStorage.getItem('stc-names') || '[]'); } catch { return []; } }
+/** How long the app stays open with nobody using it. The trial's shared account: an hour, from the business. */
+export const idleMinutes = (u: DeviceUser | null, configured: number) => (isShared(u) ? 60 : configured || 10);
+
 async function finishSignIn(s: { access_token: string; refresh_token: string; user: { id: string } }, email: string): Promise<string | null> {
   const me = await supabase.rpc('touch_me');
   if (me.error || !me.data) return 'That email hasn’t been added. Ask your site lead to add you.';
-  const d = me.data as { person: Record<string, unknown>; role: { id: string; name: string; perms: Perms }; site: { id: string; name: string } | null };
+  const d = me.data as Me;
   const u: DeviceUser = {
     personId: d.person.id as string, userId: s.user.id, name: d.person.name as string, email,
     roleId: d.role.id, roleName: d.role.name, perms: d.role.perms, siteId: d.site?.id || null, siteName: d.site?.name || 'All sites',
@@ -216,7 +259,7 @@ export async function refreshMe(u = state.user) {
   if (!me.data) { await removeFromPhone(u.personId, true); return; }
   const d = me.data as { person: { name: string; aliases: string[]; pin_reset_at: string | null; status: string }; role: { id: string; name: string; perms: Perms }; site: { id: string; name: string } | null };
   if (d.person.status === 'removed') { await removeFromPhone(u.personId, true); return; }
-  const next: DeviceUser = { ...u, name: d.person.name, aliases: d.person.aliases || [], roleId: d.role.id, roleName: d.role.name, perms: d.role.perms, siteId: d.site?.id || null, siteName: d.site?.name || 'All sites' };
+  const next: DeviceUser = { ...u, name: isShared(u) ? u.name : d.person.name, aliases: d.person.aliases || [], roleId: d.role.id, roleName: d.role.name, perms: d.role.perms, siteId: d.site?.id || null, siteName: d.site?.name || 'All sites' };
   if (d.person.pin_reset_at && (!u.pinSetAt || d.person.pin_reset_at > u.pinSetAt)) { next.pinHash = null; next.pinSalt = null; }
   await db.users.put(next);
   if (state.user?.personId === next.personId) set({ user: next, needPin: next.pinHash ? null : next });

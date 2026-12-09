@@ -9,6 +9,8 @@ import { N, W, BL, MU, PT, MO, N5, SU, BD } from '../kit/tokens';
 import { db } from '../lib/db';
 import type { Check } from '../data/types';
 import { useSession, signOut, lockPhone, perms, signInAgain } from '../lib/session';
+import { isShared } from '../lib/shared';
+import { checkZip, downloadZip } from '../lib/checkFiles';
 import { useConfig, configFor } from '../lib/config';
 import { useSync, kick, pullAll } from '../lib/sync';
 import { supabase } from '../lib/supabase';
@@ -69,7 +71,9 @@ export function Home() {
           style={css('width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;color:' + N)}>{ic('user', 26)}</button>
       ) })}
       {scroll(<>
-        {user && !user.session && online ? banner('warn', 'Sign in again to carry on', 'This phone’s sign in has run out. Your work is safe here. We’ll send a code to ' + user.email + '.', 'Send me a code', async () => { const e = await signInAgain(); if (e) alert(e); }) : null}
+        {user && !user.session && online ? (isShared(user)
+          ? banner('warn', 'Sign in again to carry on', 'This phone’s sign in has run out. Your work is safe here. Type the company code again.', 'Type the code', () => { void signInAgain(); })
+          : banner('warn', 'Sign in again to carry on', 'This phone’s sign in has run out. Your work is safe here. We’ll send a code to ' + user.email + '.', 'Send me a code', async () => { const e = await signInAgain(); if (e) alert(e); })) : null}
         {!online && waiting.length ? banner('off', 'No signal', 'Keep going. Everything saves on this phone and sends when signal comes back.') : null}
         {failed.length ? banner('err', failed.length === 1 ? '1 inspection couldn’t send' : failed.length + ' inspections couldn’t send', 'They’re safe on this phone. It will try again.', 'Try again now', kick) : null}
         {notes.map((n) => <div key={n.id}>{banner('info', n.body.by + ' checked ' + (n.body.direction === 'OUT' ? 'out' : 'in') + ' your trailer STC ' + n.body.stc, 'Ref ' + n.body.ref + '. It’s noted on the record.', 'Got it', () => dismiss(n.id))}</div>)}
@@ -218,7 +222,7 @@ export function Me() {
       {scroll(<>
         {setGrp('You', [
           <div key="a">{setRow(user?.name, (user?.roleName || '') + ' · ' + (user?.siteName === 'All sites' ? 'All sites' : user?.siteName), '')}</div>,
-          <div key="b">{setRow('Change PIN', '', undefined, () => nav('/me/pin'))}</div>,
+          ...(isShared(user) ? [] : [<div key="b">{setRow('Change PIN', '', undefined, () => nav('/me/pin'))}</div>]),
         ])}
         {setGrp('The app', [
           <div key="a">{setRow('Text size', textSizeName(), '', () => nav('/me/text'))}</div>,
@@ -228,7 +232,7 @@ export function Me() {
         ])}
         {setGrp('Phone', [
           <div key="a">{setRow('Saved on this phone', space + ' · ' + waiting.length + (waiting.length === 1 ? ' check waiting' : ' checks waiting'), pill(waiting.some((c) => sync.sending[c.id]?.error) ? 'RETRYING' : 'OK', waiting.some((c) => sync.sending[c.id]?.error) ? 'warn' : 'ok'), () => nav('/me/storage'))}</div>,
-          <div key="b">{setRow('Lock the phone', 'Back to Who’s using the phone?', undefined, () => { lockPhone(); nav('/'); })}</div>,
+          <div key="b">{setRow('Lock the phone', isShared(user) ? 'Back to the company code' : 'Back to Who’s using the phone?', undefined, () => { lockPhone(); nav('/'); })}</div>,
           <div key="c">{setRow('Sign out', '', ic('chev', 18, SU), () => out())}</div>,
         ])}
         {perms().edit_config || perms().undo || perms().system || perms().people
@@ -306,6 +310,8 @@ export function SentRecord({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [photos, setPhotos] = useState(0);
+  const [dl, setDl] = useState<'busy' | 'done' | 'error' | null>(null);
+  const [dlName, setDlName] = useState('');
   useEffect(() => {
     (async () => {
       const local = await db.checks.get(id);
@@ -320,6 +326,11 @@ export function SentRecord({ id }: { id: string }) {
   if (!c) return <div style={css(screen)}>{topbar('History', { onBack: () => nav('/history') })}{scroll(banner('err', 'That check isn’t here', 'It may not have reached the office yet.'))}</div>;
   const nd = c.pins.filter((p) => !p.removedAt && p.status === 'new').length;
   const tyres = Object.values(c.tyres).filter((t) => t.depth != null).length;
+  async function download() {
+    setDl('busy');
+    try { const zip = await checkZip(c!); await downloadZip(zip, c!.id); setDlName(zip.name); setDl('done'); }
+    catch { setDl('error'); }
+  }
   async function add() {
     const r = await supabase.rpc('add_correction', { p_check: c!.id, p_text: text });
     if (r.error) setMsg(r.error.message); else { setOpen(false); setText(''); setMsg('Correction added. The office sees both.'); }
@@ -330,13 +341,18 @@ export function SentRecord({ id }: { id: string }) {
       {scroll(<>
         {banner('info', 'This inspection has been sent', 'It can’t be changed now. If something’s wrong, add a correction and the office will see both.')}
         {msg ? banner('ok', msg) : null}
+        {dl === 'done' ? banner('ok', 'Downloaded', <>Saved to this phone&rsquo;s Downloads as <b style={{ overflowWrap: 'anywhere' }}>{dlName}</b>.</>) : null}
+        {dl === 'error' ? banner('err', 'The zip couldn’t be made', navigator.onLine ? 'Try again in a moment.' : 'This check’s photos are with the office. It needs signal.') : null}
         {stepRow('Photos', photos + ' photos', 'done', { r: ic('lock', 20, SU) })}
         {stepRow('Damage', nd ? nd + ' new' : 'No new damage', 'done', { r: ic('lock', 20, SU) })}
         {stepRow('Tyres', tyres + ' readings', 'done', { r: ic('lock', 20, SU) })}
         {c.ref ? <div style={css('font-family:' + MO + ';font-weight:800;font-size:16px;color:' + N5)}>REF {c.ref}</div> : null}
         {(c.corrections || []).map((x, i) => <div key={i} style={css('font-size:15px;line-height:1.45')}><b>{x.by}</b> {when(x.at)}: {x.text}</div>)}
       </>)}
-      {footer(btn('Add a correction', 's', { ic: 'pen', onClick: () => setOpen(true), title: navigator.onLine ? undefined : 'Needs signal' }))}
+      {footer(<>
+        {btn(dl === 'done' ? 'Download again' : 'Download the check', 'p', { ic: 'down', h: 72, css: 'font-size:21px', loading: dl === 'busy', onClick: download })}
+        {btn('Add a correction', 's', { ic: 'pen', onClick: () => setOpen(true), title: navigator.onLine ? undefined : 'Needs signal' })}
+      </>)}
       {open ? sheet(<>
         <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>Add a correction</div>
         <textarea aria-label="Correction" value={text} onChange={(e) => setText(e.target.value)} rows={4}

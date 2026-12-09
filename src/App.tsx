@@ -5,7 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, usePa
 import { css } from './kit/css';
 import { btn, footer, scroll, sheet, stepRow, topbar } from './kit/kit';
 import { PT } from './kit/tokens';
-import { useSession, startSession, lockPhone, markActive, getSession, setPin, pinProblem } from './lib/session';
+import { useSession, startSession, lockPhone, markActive, getSession, setPin, pinProblem, idleMinutes } from './lib/session';
 import { useConfig, loadCachedConfig, watchConfig, configFor, isPreview, loadPreview } from './lib/config';
 import { startSync } from './lib/sync';
 import { db, keepStorage, kvGet, kvSet } from './lib/db';
@@ -34,7 +34,7 @@ function Idle() {
     ev.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const t = setInterval(() => {
       const idle = (Date.now() - last.current) / 1000;
-      const limit = (config.limits.idleMinutes || 10) * 60;
+      const limit = idleMinutes(user, config.limits.idleMinutes) * 60;
       if (idle >= limit) { lockPhone(); setWarn(null); }
       else if (idle >= limit - 48) setWarn(Math.ceil(limit - idle));
     }, 1000);
