@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { css } from '../kit/css';
 import { ic, sg, btn, footer, photo, sheet } from '../kit/kit';
 import { PT, R } from '../kit/tokens';
-import { shrink, fromFile, quality, nearCopy, position, buzz, type Shrunk } from '../lib/photo';
+import { shrink, fromFile, quality, nearCopy, position, lastPosition, startLocating, stopLocating, buzz, type Shrunk } from '../lib/photo';
 import { getConfig } from '../lib/config';
 
 export interface Taken extends Shrunk { takenAt: string; lat: number | null; lng: number | null; hash: string; fromGallery: boolean }
@@ -64,7 +64,8 @@ export default function Camera(p: CameraProps) {
     const mq = window.matchMedia('(orientation: landscape)');
     const on = () => setLand(mq.matches);
     mq.addEventListener('change', on);
-    return () => { mq.removeEventListener('change', on); stream.current?.getTracks().forEach((t) => t.stop()); };
+    startLocating();
+    return () => { mq.removeEventListener('change', on); stream.current?.getTracks().forEach((t) => t.stop()); stopLocating(); };
   }, []);
 
   async function toggleTorch() {
@@ -74,11 +75,16 @@ export default function Camera(p: CameraProps) {
   }
 
   async function finish(sh: Shrunk, fromGallery: boolean) {
-    const [q, pos] = await Promise.all([quality(sh.blob), position()]);
+    /* The location is the latest already known; it never holds the photo up. With none yet, it is
+       filled in when one arrives, while the person is still looking at the photo. */
+    const q = await quality(sh.blob);
+    const pos = lastPosition();
     const same = (p.earlier || []).find((e) => nearCopy(e.hash, q.hash));
     const warn = q.blurry ? 'blurry' as const : q.dark ? 'dark' as const : same ? { same: same.label } : null;
     if (warn) buzz('firm');
-    setShot({ ...sh, takenAt: new Date().toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, hash: q.hash, fromGallery, url: URL.createObjectURL(sh.blob), warn });
+    const takenAt = new Date().toISOString();
+    setShot({ ...sh, takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, hash: q.hash, fromGallery, url: URL.createObjectURL(sh.blob), warn });
+    if (!pos) position().then((l) => { if (l) setShot((s) => (s && s.takenAt === takenAt && s.lat == null ? { ...s, lat: l.lat, lng: l.lng } : s)); });
   }
 
   async function capture() {

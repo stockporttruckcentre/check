@@ -232,7 +232,7 @@ export function AxlesAsk({ c, update }: { c: Check; update: (fn: (d: Check) => v
       <div style={css('font-weight:800;font-size:17px')}>How many axles?</div>
       <div style={css('font-size:15px;color:' + MU + ';line-height:1.45')}>The stock sheet doesn&rsquo;t say. Count the wheels on one side.</div>
       <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
-        {[1, 2, 3].map((n) => (
+        {[1, 2, 3, 4, 5, 6].map((n) => (
           <button key={n} type="button" className="k-tap k-reset" onClick={() => pick(n)}
             style={css('min-height:64px;border-radius:8px;border:2px solid #A3A39D;background:' + W + ';color:' + N + ';display:flex;align-items:center;justify-content:center;font-family:' + MO + ';font-weight:800;font-size:22px')}>{n}</button>
         ))}
@@ -500,7 +500,10 @@ export function Readings() {
           <div style={css('font-weight:700;font-size:16px;margin-top:6px')}>Internal straps</div>
           <div style={css('display:flex;align-items:center;border:2px solid ' + N + ';border-radius:8px;overflow:hidden;height:60px;background:' + W)}>
             <button type="button" className="k-tap k-reset" aria-label="One fewer strap" onClick={() => x.update((d) => { d.straps = Math.max(0, (d.straps || 0) - 1); })} style={css('width:64px;height:100%;text-align:center;font-size:30px;font-weight:700;border:0;border-right:2px solid ' + N + ';background:transparent;color:' + N)}>&minus;</button>
-            <span style={css('flex:1;text-align:center;font-family:' + MO + ';font-weight:800;font-size:26px')} aria-live="polite">{c.straps ?? 0}</span>
+            <input aria-label="Internal straps" inputMode="numeric" pattern="[0-9]*" value={c.straps ?? ''} placeholder="0"
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 3); x.update((d) => { d.straps = v === '' ? null : Number(v); }); }}
+              style={css('flex:1;min-width:0;height:100%;text-align:center;font-family:' + MO + ';font-weight:800;font-size:26px;border:0;outline:none;background:transparent;color:' + N)} />
             <button type="button" className="k-tap k-reset" aria-label="One more strap" onClick={() => x.update((d) => { d.straps = (d.straps || 0) + 1; })} style={css('width:64px;height:100%;text-align:center;font-size:30px;font-weight:700;border:0;border-left:2px solid ' + N + ';background:transparent;color:' + N)}>+</button>
           </div>
         </> : null}

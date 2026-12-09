@@ -282,7 +282,8 @@ export default function DamageStep() {
 
   /* ---------- The drawing ---------- */
   const moving = phase === 'mark' && !!selPin;
-  const stageW = drag ? drag.w : moving && land ? '60%' : '100%';
+  /* From the business: the drawing stays the same size when a pin is picked (the pack drew it at 60%). */
+  const stageW = drag ? drag.w : '100%';
   function boardPins(v: View, only?: DamagePin, act?: boolean): BoardPin[] {
     const out: BoardPin[] = [];
     const news = only ? [only] : live.filter((p) => p.view === v);
@@ -534,7 +535,7 @@ export default function DamageStep() {
             </div>
             {moving ? bbar : legend()}
           </div>
-          {moving ? null : rail(items, mainTxt, onMain, mainTxt)}
+          {rail(items, mainTxt, onMain, mainTxt)}
           {overlay}
         </div>
       );

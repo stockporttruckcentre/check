@@ -3,19 +3,20 @@
        {reportName}
        {detailsName}
        {todoName}             only when there is something for head office to do
-       1-Photos/              section P
-       2-Damage/              section D
-       3-Tyres-and-readings/  sections T and R
-   Every photo keeps the file name it was given at capture. Photos are already
+       Photos/                section P
+       Damage/                section D
+       Tyres and readings/    sections T and R
+   From the business: names are plain words with no codes or underscores. A photo keeps its
+   capture name on the server; in the zip it is named for what it shows. Photos are already
    compressed JPEGs, so they are stored, not compressed again. */
 import JSZip from 'jszip';
 import type { Check, Config, PhotoMeta, PhotoSection } from '../../data/types';
-import { reportName, detailsName, todoName } from '../check';
+import { reportName, detailsName, todoName, plainPhotoName } from '../check';
 import { officeTodoText } from './email';
 import { buildCsv } from './csv';
 import { buildPdf } from './pdf';
 
-export const FOLDERS: Record<PhotoSection, string> = { P: '1-Photos', D: '2-Damage', T: '3-Tyres-and-readings', R: '3-Tyres-and-readings' };
+export const FOLDERS: Record<PhotoSection, string> = { P: 'Photos', D: 'Damage', T: 'Tyres and readings', R: 'Tyres and readings' };
 
 export async function buildZip(
   c: Check, config: Config, photos: PhotoMeta[], getBlob: (p: PhotoMeta) => Promise<Blob>, pdf?: Blob,
@@ -30,10 +31,14 @@ export async function buildZip(
   if (todo) zip.file(todoName(c), todo, { compression: 'DEFLATE' });
   /* The three folders are always there, so the office always sees the same tree. */
   for (const name of new Set(Object.values(FOLDERS))) zip.folder(name);
+  const used = new Set<string>();
   for (const p of live) {
     const blob = await getBlob(p);
-    zip.file(FOLDERS[p.section] + '/' + p.fileName, blob, {
-      compression: /\.jpe?g$/i.test(p.fileName) ? 'STORE' : 'DEFLATE',
+    let name = FOLDERS[p.section] + '/' + plainPhotoName(c, config, p);
+    for (let i = 2; used.has(name); i++) name = name.replace(/( \(\d+\))?\.jpg$/, ' (' + i + ').jpg');
+    used.add(name);
+    zip.file(name, blob, {
+      compression: 'STORE',
       date: new Date(p.takenAt),
       binary: true,
     });

@@ -131,10 +131,19 @@ function deviceUser(d: Me, s: { access_token: string; refresh_token: string; use
     signal), otherwise by Supabase as the shared account's password. No lock out: it is a trial. */
 export async function sharedSignIn(code: string): Promise<{ error: string } | { user: DeviceUser }> {
   const had = (await db.users.toArray()).find((u) => u.email === SHARED_EMAIL);
-  if (had?.session && had.pinHash && (await hashPin(code, had.pinSalt || '')) === had.pinHash) return { user: had };
-  if (!navigator.onLine) return { error: had ? 'That code isn’t right.' : 'This phone needs signal the first time.' };
-  const r = await supabase.auth.signInWithPassword({ email: SHARED_EMAIL, password: code });
-  if (r.error || !r.data.session) return { error: /invalid|credentials/i.test(r.error?.message || '') ? 'That code isn’t right.' : plainError(r.error) };
+  /* With signal the office checks the code every time, so a changed code works at once on every phone.
+     With none, the phone checks it against the code it last signed in with. */
+  if (!navigator.onLine) {
+    if (had?.session && had.pinHash && (await hashPin(code, had.pinSalt || '')) === had.pinHash) return { user: had };
+    return { error: had ? 'That code isn’t right.' : 'This phone needs signal the first time.' };
+  }
+  const r = await supabase.auth.signInWithPassword({ email: SHARED_EMAIL, password: code }).catch((e) => ({ data: { session: null }, error: e as Error }));
+  if (r.error || !r.data.session) {
+    if (/invalid|credentials/i.test(r.error?.message || '')) return { error: 'That code isn’t right.' };
+    /* Signal too weak to reach the office: the phone's own check, as with none. */
+    if (had?.session && had.pinHash && (await hashPin(code, had.pinSalt || '')) === had.pinHash) return { user: had };
+    return { error: plainError(r.error) };
+  }
   const me = await supabase.rpc('touch_me');
   if (me.error || !me.data) return { error: 'The shared account isn’t set up. Ask the office.' };
   const salt = crypto.getRandomValues(new Uint32Array(4)).join('-');

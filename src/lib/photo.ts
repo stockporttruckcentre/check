@@ -90,6 +90,18 @@ export function nearCopy(a: string, b: string) {
   return d <= Math.max(3, Math.round(a.length * 0.08));
 }
 
+/* Where the phone is, kept up to date while the camera is open, so taking a photo never waits for it.
+   A reading stays good for 5 minutes: a trailer check happens in one place. */
+let fix: { lat: number; lng: number; at: number } | null = null;
+let watchId: number | null = null;
+export function startLocating() {
+  if (watchId !== null || typeof navigator === 'undefined' || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition((p) => { fix = { lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }; }, () => { /* not allowed or no fix */ },
+    { maximumAge: 120000, timeout: 20000 });
+}
+export function stopLocating() { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+export function lastPosition(): { lat: number; lng: number } | null { return fix && Date.now() - fix.at < 5 * 60000 ? { lat: fix.lat, lng: fix.lng } : null; }
+
 /** Where the phone is, if it has been allowed to say. Never waits more than 3 seconds. */
 export function position(): Promise<{ lat: number; lng: number } | null> {
   return new Promise((res) => {

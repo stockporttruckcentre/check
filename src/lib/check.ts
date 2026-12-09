@@ -55,11 +55,32 @@ export function baseName(c: Check, at?: string) {
 export function photoFileName(c: Check, section: 'P' | 'D' | 'T' | 'R', nn: number, label: string, shot: number | null) {
   return baseName(c) + '_' + section + String(nn).padStart(2, '0') + '_' + label.split('_').map(hyph).filter(Boolean).join('_') + (shot ? '_' + shot : '') + '.jpg';
 }
-const v2 = (c: Check) => (c.version > 1 ? '_v' + c.version : '');
-export const reportName = (c: Check) => baseName(c) + '_Report' + v2(c) + '.pdf';
-export const detailsName = (c: Check) => baseName(c) + '_Details' + v2(c) + '.csv';
-export const todoName = (c: Check) => baseName(c) + '_Head-office-to-do' + v2(c) + '.txt';
-export const zipName = (c: Check) => baseName(c) + '_' + hyph(c.customer || 'No-customer') + v2(c) + '.zip';
+/* From the business: the files people see are named in plain words, "STC 145139 - check in",
+   with no codes or underscores. Characters Windows won't take in a file name are dropped. */
+const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+const plainBase = (c: Check) => safe(stcLabel(c.stcNo)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '');
+export const reportName = (c: Check) => plainBase(c) + ' report.pdf';
+export const detailsName = (c: Check) => plainBase(c) + ' details.csv';
+export const todoName = (c: Check) => plainBase(c) + ' head office to do.txt';
+export const zipName = (c: Check) => plainBase(c) + '.zip';
+/** A photo's name in the zip: "Front.jpg", "Nearside tyre, axle 2.jpg", "Damage 1, Nearside, middle, close-up.jpg". */
+export function plainPhotoName(c: Check, config: Config, p: { section: string; refId: string | null; shot: number }): string {
+  const sideWord = (s: string) => s.replace(/^NS\b/, 'Nearside').replace(/^OS\b/, 'Offside');
+  let name: string;
+  if (p.section === 'D') {
+    const pin = c.pins.find((x) => x.id === p.refId);
+    const shot = p.shot === 1 ? 'close-up' : p.shot === 2 ? 'wide shot' : 'photo ' + p.shot;
+    name = 'Damage ' + (pin ? pin.number + ', ' + pin.zone : '') + ', ' + shot;
+  } else if (p.section === 'T') {
+    const m = /^tyre_(ns|os)_(\d+)$/.exec(p.refId || '');
+    name = m ? (m[1] === 'ns' ? 'Nearside' : 'Offside') + ' tyre, axle ' + m[2] : 'Tyre';
+  } else if (p.section === 'R') {
+    name = config.readings.find((r) => r.id === p.refId)?.name || 'Reading';
+  } else {
+    name = sideWord(config.shots.find((s) => s.id === p.refId)?.label || p.refId || 'Photo');
+  }
+  return safe(name + (p.section !== 'D' && p.shot > 1 ? ' ' + p.shot : '')) + '.jpg';
+}
 
 /* ---------------- Where a pin is ---------------- */
 
