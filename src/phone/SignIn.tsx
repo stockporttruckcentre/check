@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { css } from '../kit/css';
 import { btn, footer, scroll, topbar, pinpad, dots, ic, sheet } from '../kit/kit';
 import { N, W, BL, MU, SU, R7, MO, PT, N05 } from '../kit/tokens';
-import { sendCode, verifyCode, setPin, pinProblem, unlock, forgotPin, deviceUsers, useSession } from '../lib/session';
+import { sendCode, verifyCode, setPin, pinProblem, unlock, forgotPin, deviceUsers, useSession, sharedSignIn, sharedEnter, recentNames } from '../lib/session';
+import { emailMode } from '../lib/shared';
 import { useConfig } from '../lib/config';
 import type { DeviceUser } from '../lib/db';
 import { lastUsed } from '../lib/format';
@@ -25,6 +26,7 @@ export default function SignIn() {
   const [someoneElse, setSomeoneElse] = useState(false);
   useEffect(() => { deviceUsers().then(setUsers); }, [needPin, pendingEmail]);
 
+  if (!emailMode() && !pendingEmail && !needPin) return <SharedCode />;
   if (needPin) return <PickPin u={needPin} />;
   if (pendingEmail) return <Code email={pendingEmail} />;
   if (users === null) return <div style={css(screen)} />;
@@ -51,6 +53,75 @@ function Email({ onBack }: { onBack?: () => void }) {
         {err ? <div role="alert" style={css('font-size:16px;color:#CF2417;font-weight:600')}>{err}</div> : null}
       </>, 'gap:12px;padding:20px')}
       {footer(<>{btn('Send me a code', 'p', { onClick: go, loading: busy })}<div style={css('text-align:center;font-size:14px;color:' + MU)}>No email? Ask your site lead to add you.</div></>)}
+    </div>
+  );
+}
+
+/* Trial: everyone types the same company code and is in. See lib/shared.ts. */
+function SharedCode() {
+  const [code, setCode] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState<DeviceUser | null>(null);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  useEffect(() => {
+    if (code.length !== 6) return;
+    setBusy(true);
+    sharedSignIn(code).then((r) => {
+      setBusy(false);
+      if ('error' in r) { setErr(r.error); setCode(''); buzz('firm'); setTimeout(() => ref.current?.focus(), 0); } else setOk(r.user);
+    });
+  }, [code]);
+  if (ok) return <YourName u={ok} />;
+  const cells = Array.from({ length: 6 }, (_, i) => code[i] || '');
+  return (
+    <div style={css(screen)}>
+      {scroll(<>
+        {brand}
+        <div style={css('font-weight:700;font-size:18px;text-align:center')}>Type the company code</div>
+        <div style={css('position:relative')} onClick={() => ref.current?.focus()}>
+          <div style={css('display:grid;grid-template-columns:repeat(6,1fr);gap:8px')} aria-hidden="true">
+            {cells.map((c, i) => <div key={i} style={css('height:60px;border-radius:8px;background:' + W + ';border:' + (i === code.length ? '3px solid ' + N : '2px solid #A3A39D') + ';display:flex;align-items:center;justify-content:center;font-family:' + MO + ';font-weight:800;font-size:26px')}>{c ? '•' : ''}</div>)}
+          </div>
+          <input ref={ref} aria-label="Company code" inputMode="numeric" autoComplete="off" maxLength={6} value={code} disabled={busy}
+            onChange={(e) => { setErr(null); setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); }}
+            style={css('position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px')} />
+        </div>
+        {busy ? <div role="status" style={css('text-align:center;font-size:15px;color:' + MU)}>Checking&hellip;</div> : null}
+        {err ? <div role="alert" style={css('text-align:center;color:' + R7 + ';font-weight:700;font-size:15px')}>{err}</div> : null}
+        <div style={css('text-align:center;font-size:14px;color:' + MU)}>Don&rsquo;t know it? Ask the office.</div>
+      </>, 'gap:14px;padding:20px')}
+    </div>
+  );
+}
+
+/* The shared account's person: their own name goes on each check they do. Asked every time the code is typed. */
+function YourName({ u }: { u: DeviceUser }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const recent = recentNames();
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  async function go(n = name) { if (!n.trim() || busy) return; setBusy(true); await sharedEnter(u, n); }
+  return (
+    <div style={css(screen)}>
+      {scroll(<>
+        {brand}
+        <label htmlFor="yn" style={css('font-weight:700;font-size:18px;text-align:center')}>Your name</label>
+        <div style={css('font-size:15px;text-align:center;color:' + MU + ';margin-top:-6px')}>It goes on each check you do, as who did it.</div>
+        <input id="yn" ref={ref} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}
+          autoComplete="name" autoCapitalize="words" placeholder="First and last name"
+          style={css('min-height:60px;padding:0 16px;border-radius:8px;background:' + W + ';border:3px solid ' + N + ';font-size:18px;font-family:inherit;color:' + N + ';outline:none;width:100%')} />
+        {recent.length ? <>
+          <div style={css('font-size:14px;color:' + MU)}>Used on this phone:</div>
+          <div style={css('display:flex;flex-wrap:wrap;gap:8px')}>
+            {recent.map((n) => <button key={n} type="button" className="k-tap k-reset" onClick={() => go(n)}
+              style={css('min-height:48px;padding:0 16px;border-radius:999px;border:2px solid #A3A39D;background:' + W + ';color:' + N + ';font-weight:700;font-size:16px')}>{n}</button>)}
+          </div>
+        </> : null}
+      </>, 'gap:12px;padding:20px')}
+      {footer(btn('Carry on', 'p', { onClick: () => go(), loading: busy, ...(name.trim() ? {} : { title: 'Type your name first' }) }))}
     </div>
   );
 }

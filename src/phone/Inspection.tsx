@@ -10,6 +10,7 @@ import { useCheck, usePhotoUrl } from './useCheck';
 import { DELIVERY_TITLE, DELIVERY_BODY } from '../lib/check';
 import Camera, { type Taken } from './Camera';
 import { configFor, isPreview } from '../lib/config';
+import { downloadZip, downloadedAt } from '../lib/checkFiles';
 import { useSession } from '../lib/session';
 import { db, kvGet } from '../lib/db';
 import { queueSend, useSync, kick, pushDraft } from '../lib/sync';
@@ -160,10 +161,11 @@ export function Customer() {
           </div>
         </div>
         <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:8px;display:flex;justify-content:space-between;align-items:center')}>Hire details {c.rateSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in')}</div>
+        <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>All optional. Leave blank if you don&rsquo;t have them.</div>
         <div style={css('display:grid;grid-template-columns:1fr 1fr;gap:10px')}>
-          <Field id="acc" label="Account no" value={c.accountNo} onChange={(v) => x.update((d) => { d.accountNo = v; })} autoCap />
-          <Field id="ord" label="Order no" value={c.orderNo} onChange={(v) => x.update((d) => { d.orderNo = v; })} />
-          <Field id="rate" label="Rate / week" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
+          <Field id="acc" label="Account no" ph="Optional" value={c.accountNo} onChange={(v) => x.update((d) => { d.accountNo = v; })} autoCap />
+          <Field id="ord" label="Order no" ph="Optional" value={c.orderNo} onChange={(v) => x.update((d) => { d.orderNo = v; })} />
+          <Field id="rate" label="Rate / week" ph="Optional" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
           <Field id="rep" label="Replace value" ph="Optional" value={c.replacementValue} inputMode="decimal" onChange={(v) => x.update((d) => { d.replacementValue = v; })} />
         </div>
         <div style={css('margin-top:8px')}>
@@ -605,6 +607,8 @@ export function Sent() {
   const sync = useSync();
   const [share, setShare] = useState<null | 'shared' | 'cancelled' | 'unsupported' | 'error'>(null);
   const [files, setFiles] = useState<{ pdf: File; zip: File } | null>(null);
+  const [dl, setDl] = useState<number | null>(null);
+  useEffect(() => { if (x.check?.id) downloadedAt(x.check.id).then((t) => setDl(t || null)); }, [x.check?.id]);
   /* The share screen only opens straight after a tap, so the PDF and zip are made first, as soon as this screen shows,
      and made again when the office's reference arrives. */
   useEffect(() => {
@@ -635,8 +639,10 @@ export function Sent() {
       setShare(await out.shareCheck(c, cfg, [files.pdf, files.zip]));
     } catch { setShare('error'); }
   }
-  async function save() { if (!files) return; const out = await import('../lib/output'); out.downloadFile(files.pdf, files.pdf.name); out.downloadFile(files.zip, files.zip.name); }
-  const emailBtn = files ? btn('Email the office', 'p', { ic: 'send', onClick: email }) : btn('Making the PDF and zip', 'p', { loading: share !== 'error', onClick: email });
+  /* Until checks email themselves to the office (that needs SSO), the person downloads the zip and passes it on. */
+  async function download() { if (!files) return; await downloadZip(files.zip, c.id); setDl(Date.now()); buzz('double'); }
+  const dlBtn = files ? btn(dl ? 'Download again' : 'Download the check', 'p', { ic: 'down', h: 72, css: 'font-size:21px', onClick: download })
+    : btn('Making the PDF and zip', 'p', { h: 72, loading: share !== 'error', onClick: download });
 
   /* Still sending, with signal: show each part as it goes. */
   if (c.status === 'waiting' && x.online && (!pg || !pg.error)) {
@@ -683,17 +689,19 @@ export function Sent() {
     <div style={css(screen)}>
       <div style={css('flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:' + bg + ';color:#fff;text-align:center')}>
         <span style={css('width:110px;height:110px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center')}>{ic(queued ? 'clock' : 'tick', 70, bg, 3.4)}</span>
-        <div style={css('font-family:' + PT + ';font-weight:800;font-size:32px;letter-spacing:-0.03em')} role="status">{queued ? 'Will send when there’s signal' : 'Sent to the office'}</div>
+        <div style={css('font-family:' + PT + ';font-weight:800;font-size:32px;letter-spacing:-0.03em')} role="status">{queued ? 'Will send when there’s signal' : 'Check complete'}</div>
         <div style={css('font-size:18px;line-height:1.45')}>{fleetTag(c)} &middot; {dirWord(c.direction)}<br />{live.length} photos &middot; {nd ? nd + ' new damage' : 'no new damage'}</div>
         {c.ref ? <div style={css('font-family:' + MO + ';font-weight:800;font-size:20px;padding:10px 16px;border-radius:8px;background:rgba(0,0,0,0.18)')}>REF {c.ref}</div>
           : <div style={css('font-size:16px;opacity:0.9')}>Saved on this phone. It will send by itself when there&rsquo;s signal.</div>}
       </div>
       {footer(<>
-        {share === 'shared' ? banner('ok', 'Email ready in your mail app', 'Check it went from your Outbox.') : null}
-        {share === 'cancelled' ? banner('info', 'Email not sent', 'Tap Email the office to try again.') : null}
+        {dl ? banner('ok', 'Downloaded', <>Saved to this phone&rsquo;s Downloads as <b style={{ overflowWrap: 'anywhere' }}>{files?.zip.name || 'the zip'}</b>. It&rsquo;s also kept on the History tab if you need it again.</>)
+          : banner('info', 'Download it to pass on', 'The check isn’t emailed to the office yet. Download the zip (the PDF and photos) and send it on.')}
+        {share === 'shared' ? banner('ok', 'Ready in the app you picked', 'Check it went.') : null}
         {share === 'error' ? banner('err', 'The PDF couldn’t be made', 'Your check is safe. Try again.') : null}
-        {share === 'unsupported' ? banner('warn', 'This phone can’t attach files to an email from here', 'Save the PDF and zip, then attach them to an email to the office.', 'Save the files', save) : null}
-        {emailBtn}
+        {share === 'unsupported' ? banner('warn', 'This phone can’t share files from here', 'Use Download the check instead.') : null}
+        {dlBtn}
+        {files ? btn('Email or share it', 's', { ic: 'send', onClick: email }) : null}
         {btn('Start another check', 's', { ic: 'plus', onClick: () => nav('/new') })}
         {btn('Done', 'g', { h: 56, onClick: () => nav('/') })}
       </>)}

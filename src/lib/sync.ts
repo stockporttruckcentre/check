@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { db, kvGet, kvSet, type DeviceUser, type LastCheck, type PhotoRow } from './db';
 import { supabase } from './supabase';
 import { clientFor, getSession, liveSession, sessionLost, onLive } from './session';
+import { isShared } from './shared';
 import { getConfig, refreshConfig } from './config';
 import type { Check, Trailer } from '../data/types';
 
@@ -176,7 +177,10 @@ export async function pullLastChecks() {
 export async function pullMine() {
   const u = getSession().user;
   if (!u) return;
-  const { data } = await supabase.from('checks').select('id, data, status').eq('person_id', u.personId).in('status', ['draft', 'reopened']);
+  /* On the shared trial account every phone is the same person: each phone keeps to its own unfinished
+     checks, so nobody can carry on, or delete, a check somebody else is doing. */
+  const { data } = isShared(u) ? { data: [] as { id: string; data: unknown; status: string }[] }
+    : await supabase.from('checks').select('id, data, status').eq('person_id', u.personId).in('status', ['draft', 'reopened']);
   const now = new Date().toISOString();
   for (const r of data || []) {
     const remote = r.data as Check;

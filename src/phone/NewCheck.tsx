@@ -1,7 +1,7 @@
 /* Starting a check: source/04 s1 (out or in), source/06 S_stock A to D (which trailer,
    two matches, not your trailer, what the stock sheet flags), source/05 S_states dup
    (duplicate stopped) and S_edge e2 (trailer not found). */
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { css } from '../kit/css';
 import { btn, footer, scroll, topbar, banner, sheet, stepRow, fleet, sg, kv, ic, saveInd } from '../kit/kit';
@@ -9,6 +9,7 @@ import { N, W, BL, MU, A, G, N05, PT, MO, A1 } from '../kit/tokens';
 import { db, kvGet } from '../lib/db';
 import { findExact, findStarting, findClose, repName, isMine, normKey, type Found } from '../lib/trailers';
 import { useSession } from '../lib/session';
+import { DEFAULT_DEPOT, depots } from '../lib/depots';
 import { useConfig, getConfig } from '../lib/config';
 import { DELIVERY_TITLE, DELIVERY_BODY, detectType, typeName, stcLabel, tailLiftFitted, rearDoorsFitted, motExpired, dirWord, steps as stepList, percent } from '../lib/check';
 import { dayMonYear, time, started } from '../lib/format';
@@ -105,7 +106,10 @@ function Find() {
   const direction: Direction = dir === 'in' ? 'IN' : 'OUT';
   const nav = useNavigate();
   const { user } = useSession();
-  const { config, number } = useConfig();
+  const { config, number, sites } = useConfig();
+  const [depot, setDepot] = useState(DEFAULT_DEPOT);
+  const [pickDepot, setPickDepot] = useState(false);
+  const [otherDepot, setOtherDepot] = useState<string | null>(null);
   const online = useOnline();
   const [q, setQ] = useState('');
   const [exact, setExact] = useState<Found[] | null>(null);
@@ -135,7 +139,9 @@ function Find() {
 
   if (!user) return null;
   const me = { name: user.name, aliases: user.aliases };
-  const site = user.siteName === 'All sites' ? 'Carrington' : user.siteName;
+  const site = depot;
+  const depotList = depots(sites);
+  const isOther = !depotList.some((d) => d.name === depot);
 
   function person(rep: string) {
     const r = rep.toLowerCase();
@@ -211,9 +217,10 @@ function Find() {
     } else flags.notOnSheet = true;
     if (t?.no_stc) flags.noStcNumber = true;
     if (done && done.direction === direction) flags.repeat = done.ref || done.at;
-    const hire = direction === 'OUT' && t?.on_hire && t.hire_customer;
+    /* On hire: going out, it goes to that customer; coming in, it comes back from them. */
+    const hire = t?.on_hire && t.hire_customer;
     const c: Check = {
-      id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: user!.siteId || '', siteName: site,
+      id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: depotList.find((d) => d.name === site)?.id || '', siteName: site,
       direction, stcNo: t ? t.stc_no : typedNo(q), cNo: t?.c_no || null, onStockSheet: !!t, trailer: t, trailerType: type,
       axles: t?.axle_count || null, tailLift: tailLiftFitted(t), rearDoors: rearDoorsFitted(t),
       customer: (hire ? t!.hire_customer : t?.customer) || '', customerSource: hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
@@ -345,6 +352,25 @@ function Find() {
     <div style={css(screen)}>
       {bar}
       {scroll(<>
+        <div style={css('display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:0 6px 0 14px;border-radius:8px;background:' + W + ';border:1px solid ' + BL)}>
+          <div style={css('font-size:16px')}>Depot: <b>{depot}</b></div>
+          <button type="button" className="k-tap k-reset" onClick={() => setPickDepot(true)} aria-label={'Change depot, now ' + depot}
+            style={css('min-height:48px;padding:0 12px;background:transparent;border:0;color:' + N + ';font-weight:700;font-size:16px;text-decoration:underline')}>Change</button>
+        </div>
+        {pickDepot ? sheet(<>
+          <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>Which depot?</div>
+          {otherDepot === null ? <>
+            {depotList.map((d) => <Fragment key={d.name}>{btn(d.name, depot === d.name ? 'p' : 's', { h: 56, ...(depot === d.name ? { ic: 'tick' } : {}), onClick: () => { setDepot(d.name); setPickDepot(false); } })}</Fragment>)}
+            {btn(isOther ? 'Other: ' + depot : 'Other', isOther ? 'p' : 's', { h: 56, ...(isOther ? { ic: 'tick' } : {}), onClick: () => setOtherDepot(isOther ? depot : '') })}
+          </> : <>
+            <label htmlFor="od" style={css('font-weight:700;font-size:16px')}>Where are you?</label>
+            <input id="od" autoFocus value={otherDepot} onChange={(e) => setOtherDepot(e.target.value)} placeholder="Customer's yard, town or address"
+              onKeyDown={(e) => { if (e.key === 'Enter' && otherDepot.trim()) { setDepot(otherDepot.trim()); setOtherDepot(null); setPickDepot(false); } }}
+              style={css('min-height:56px;padding:0 14px;border-radius:8px;background:' + W + ';border:3px solid ' + N + ';font-size:18px;font-family:inherit;color:' + N + ';outline:none;width:100%')} />
+            {btn('Use this place', 'p', { onClick: () => { setDepot(otherDepot.trim()); setOtherDepot(null); setPickDepot(false); }, ...(otherDepot.trim() ? {} : { title: 'Type where you are first' }) })}
+            {btn('Back to the list', 'g', { h: 56, onClick: () => setOtherDepot(null) })}
+          </>}
+        </>, { onClose: () => { setOtherDepot(null); setPickDepot(false); } }) : null}
         {count === 0 ? banner('warn', 'The stock sheet isn’t on this phone yet', online ? 'It’s downloading. Give it a few seconds.' : 'Find signal so it can download. You can still type the trailer in.') : null}
         {field}
         {many ? <>
