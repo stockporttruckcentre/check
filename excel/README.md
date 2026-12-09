@@ -6,7 +6,7 @@ Nothing runs on the server and no PC has to be left on.
 Do this once for each file:
 
 - `Z:\STC SALES & LEASING\Sales & Leasing Stock Sheet.xlsx` uses `STCChecks.bas` as it is (`SOURCE = "stock"`).
-- `Z:\STC SALES & LEASING\S&L Rentals\fleetserv.xlsx` uses the same file with `SOURCE = "fleet"`.
+- The Fleet Serve rental workbook (main tab `Fleetserve`, plus `General Update`) uses the same file with `SOURCE = "fleet"`.
 
 The two ready filled copies (with the keys in) are handed over in the chat, not kept
 in this repository.
