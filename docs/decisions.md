@@ -57,6 +57,8 @@ pack does not say and something had to be built. Each one can be changed.
 - **A cancelled sign in never empties the phone.** The app keeps each refreshed sign in token, locked or not, and reuses the one it already holds on unlock, because handing Supabase an old token makes it cancel the whole sign in. Before pulling it checks the sign in is live; with no sign in the server answers with nothing, and that is never taken as an empty stock sheet, no history or a deleted check. If the sign in has gone, Home says "Sign in again to carry on" and a code to the person's own email puts them back in with the PIN they already have.
 - **Started time.** Unfinished checks say "started 09:41" on the day and "started 24 Nov" after it.
 
+- **Both sheets feed the app.** The stock sheet gives every trailer we have owned, sold or ordered; Fleet Serve gives which rental trailers are on hire, to whom, and the salesman from General Update. Fleet Serve's main tab is read whether it is called Fleetserv or Fleetserve (migration 011). A push that reads no trailers is refused, so a renamed tab or column can never empty the app's list. The push has a minute to run, because the stock sheet is over 2000 rows (migration 012).
+
 ## Numbers chosen because the pack gives none
 
 - Blur check: Laplacian variance under 25 on the 400px copy. Dark: mean brightness under 40 of 255. Near copy: 8% of a 64 bit difference hash.
