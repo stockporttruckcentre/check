@@ -231,8 +231,8 @@ export function AxlesAsk({ c, update }: { c: Check; update: (fn: (d: Check) => v
     <div style={css('display:flex;flex-direction:column;gap:10px')}>
       <div style={css('font-weight:800;font-size:17px')}>How many axles?</div>
       <div style={css('font-size:15px;color:' + MU + ';line-height:1.45')}>The stock sheet doesn&rsquo;t say. Count the wheels on one side.</div>
-      <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
-        {[1, 2, 3, 4, 5, 6].map((n) => (
+      <div style={css('display:grid;grid-template-columns:repeat(4,1fr);gap:8px')}>
+        {[1, 2, 3, 4].map((n) => (
           <button key={n} type="button" className="k-tap k-reset" onClick={() => pick(n)}
             style={css('min-height:64px;border-radius:8px;border:2px solid #A3A39D;background:' + W + ';color:' + N + ';display:flex;align-items:center;justify-content:center;font-family:' + MO + ';font-weight:800;font-size:22px')}>{n}</button>
         ))}

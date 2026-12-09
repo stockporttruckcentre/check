@@ -69,7 +69,7 @@ pack does not say and something had to be built. Each one can be changed.
 
 - **Photos never wait for the location.** The phone keeps its latest location while the camera is open and a photo takes it straight away. With none yet, it is added when it arrives, while the person looks at the photo.
 - **The damage drawing keeps its size when a pin is picked.** From the business, against the pack's 60% drawing in landscape: the side list stays and the drawing does not move.
-- **Straps can be typed** as well as counted with plus and minus. **Axles go up to 6** for low loaders and rigid trucks; tyres, photos and the PDF plan follow the number.
+- **Straps can be typed** as well as counted with plus and minus. **Axles are 1 to 4**, from the business; tyres, photos and the PDF plan follow the number.
 - **Plain file names.** From the business: the zip is "STC 145139 - check in.zip" ("(version 2)" after a reopen), with the report, details and head office to do named the same way, and folders Photos, Damage, and Tyres and readings. Photos are named for what they show ("Nearside tyre, axle 2", "Damage 1, Nearside, middle, close-up"). A photo keeps its capture name on the server, where it is the storage path.
 
 ## Numbers chosen because the pack gives none
