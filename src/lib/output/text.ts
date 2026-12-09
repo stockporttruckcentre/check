@@ -33,6 +33,13 @@ export const rateShort = (c: Check) => (pounds(c.ratePerWeek) ? pounds(c.ratePer
 /** "£145 per week" in the email. */
 export const rateLong = (c: Check) => (pounds(c.ratePerWeek) ? pounds(c.ratePerWeek) + ' per week' : '');
 
+/** Check in: "Returning from customer" or "Newly purchased". Empty on a check out. */
+export const inReasonText = (c: Check) => (c.direction !== 'IN' ? '' : c.inReason === 'new' ? 'Newly purchased' : c.inReason === 'return' ? 'Returning from customer' : '');
+/** Who it came from or goes to: a newly purchased trailer comes from its supplier. */
+export const partyLabel = (c: Check) => (c.direction === 'IN' && c.inReason === 'new' ? 'Supplier' : 'Customer');
+/** The collecting reg, or that it was dropped off and nobody collected it. */
+export const regText = (c: Check) => (c.direction === 'IN' && c.droppedOff ? (c.inReason === 'new' ? 'Supplier dropped off' : 'Customer dropped off') : c.collectingReg);
+
 /** "STC 4418 / C10772": the stock number first, from the business. */
 export const assetShort = (c: Check) => stcLabel(c.stcNo) + (c.cNo ? ' / ' + c.cNo : '');
 /** "BOR001 / 4471" */

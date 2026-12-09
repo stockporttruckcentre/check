@@ -16,6 +16,7 @@ import { num, dayMonYear } from '../format';
 import {
   VIEW_ORDER, when, dateTime, typeLine, rateShort, assetShort, accountOrder, livePins, photoRefs, oldNote,
   answerWord,
+  inReasonText, partyLabel, regText,
 } from './text';
 
 const VIEW_NAMES = Object.fromEntries(VIEWS) as Record<View, string>;
@@ -600,12 +601,13 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   /* ---- Details, then the readings in the same cells ---- */
   f.y = grid(doc, [
     { label: 'Date', value: dateTime(when(c)) },
-    { label: 'Customer', value: c.customer },
-    { label: 'Account / Order', value: accountOrder(c) },
-    { label: 'Collecting reg', value: c.collectingReg },
+    { label: partyLabel(c), value: c.customer },
+    /* Coming in, hire details mean nothing: say where it is from and where it arrived instead. */
+    c.direction === 'IN' ? { label: 'Check in', value: inReasonText(c) } : { label: 'Account / Order', value: accountOrder(c) },
+    { label: 'Collecting reg', value: regText(c) },
     { label: 'Asset', value: assetShort(c) },
     { label: 'Type', value: typeLine(c, config) },
-    { label: 'Rate', value: rateShort(c) },
+    c.direction === 'IN' ? { label: 'Depot', value: c.siteName } : { label: 'Rate', value: rateShort(c) },
     { label: 'Checked by', value: c.userName },
   ], X0, TOP, CW, 4, 3, 0, { semi: true }) + 6;
   const reads: GridCell[] = readingsFor(c, config).map((r) => {

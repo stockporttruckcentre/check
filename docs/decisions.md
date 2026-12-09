@@ -65,6 +65,8 @@ pack does not say and something had to be built. Each one can be changed.
 - **Hire details are optional.** Account no, order no, rate and replace value are labelled optional. Only the customer and the collecting reg are needed.
 - **On hire, both ways.** A trailer on hire takes its customer from Fleet Serve on check in as well as check out: it is coming back from them.
 
+- **Checking in: where it is from.** From the business: a check in starts with two buttons in one row, Returning from customer or Newly purchased. On hire picks the first, with the supplier picks the second, otherwise the person picks. Newly purchased asks for the supplier (optional, from the stock sheet's Supplier column, migration 015) instead of the customer. A Customer dropped off tick box sits left of the reg: ticked, nobody of ours collected it and no reg is needed. The collecting reg is optional both ways and has no example filled in. Hire details are not asked on a check in. The report, email and details file say the check in reason, how it arrived and the depot instead of the rate. Every later step (photos, damage against the last record, items, tyres, readings, seals and cleanliness) applies coming in as well as going out.
+
 ## Numbers chosen because the pack gives none
 
 - Blur check: Laplacian variance under 25 on the 400px copy. Dark: mean brightness under 40 of 255. Near copy: 8% of a 64 bit difference hash.
