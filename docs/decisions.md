@@ -87,6 +87,8 @@ pack does not say and something had to be built. Each one can be changed.
 - **Checking in newly-purchased stock.** From the business: it is a new record and has no STC number yet. Check in, Trailer sales asks for the chassis number (needed) and the C number, not an STC number. Either finds the trailer if the stock sheet already has it; otherwise "Carry on: new trailer" picks the trailer type and starts it with no STC number. The phone, the check in sheet (a highlighted line under the details), the email (the asset line and Head office to do) and the details file all say an STC number is needed.
 - **Photos later.** From the business: checking in newly-purchased stock, the photos screen has "Take them later". The check in sheet, the email (a Photos line and Head office to do) and the details file then say the photos weren't taken at check in and are still needed, naming them. Any taken before it is sent are left off that list; if all are taken, nothing is said.
 
+- **Other photos.** From the business: under the photos asked for, "Add a photo" asks what is in it, then opens the camera. As many as wanted. They don't count towards "x of y taken", and are named by what was typed in the zip ("Spare wheel.jpg") and in the office.
+
 ## Numbers chosen because the pack gives none
 
 - Blur check: Laplacian variance under 25 on the 400px copy. Dark: mean brightness under 40 of 255. Near copy: 8% of a 64 bit difference hash.
