@@ -163,8 +163,9 @@ export function Customer() {
     <div style={css(screen)}>
       {bar(inn ? 'Where it’s from' : 'Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
       {scroll(<>
-        {/* Trailer sales or rental, picked at the start; changed here if it was wrong (from the business). */}
-        <div role="radiogroup" aria-label="Trailer sales or rental?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
+        {/* Trailer sales or rental is picked before the trailer, so it is not asked again (from the business).
+            Only a check started before that choice existed asks it here. */}
+        {line ? null : <div role="radiogroup" aria-label="Trailer sales or rental?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
           {(['sales', 'rental'] as const).map((k) => {
             const on = line === k;
             return <button key={k} type="button" role="radio" aria-checked={on} className="k-tap k-reset"
@@ -185,7 +186,7 @@ export function Customer() {
               <span style={css('font-size:13px;' + (on ? '' : 'color:' + MU))}>{lineText(c.direction, k)}</span>
             </button>;
           })}
-        </div>
+        </div>}
         {!line ? <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>Pick one to carry on.</div> : null}
         {!inn || line ? <Field id="cust" label={fromNew ? 'Supplier' : 'Customer'} req={!fromNew} ph={fromNew ? 'Optional' : undefined} tag={tag} value={c.customer}
           onChange={(v) => x.update((d) => { d.customer = v; if (d.customerSource !== 'typed' && v !== (fromNew ? d.trailer?.supplier : d.trailer?.hire_customer || d.trailer?.customer)) d.customerSource = 'typed'; })} /> : null}
