@@ -1,7 +1,7 @@
 /* The rules of a check, in one place: what applies to a trailer, what is done,
    what is missing, what everything is called. Screens, the PDF, the zip and the
    office all read these functions, so they cannot disagree. */
-import type { Check, Config, Trailer, TrailerTypeId, ShotDef, ItemDef, ReadingDef, StepId, PhotoMeta, Zone } from '../data/types';
+import type { Check, Config, Direction, Trailer, TrailerTypeId, ShotDef, ItemDef, ReadingDef, StepId, PhotoMeta, Zone } from '../data/types';
 import type { View, Drawing } from '../kit/drawings';
 import { applies, fill } from '../data/defaults';
 import { isoDate } from './format';
@@ -59,7 +59,7 @@ export function photoFileName(c: Check, section: 'P' | 'D' | 'T' | 'R', nn: numb
    with no codes or underscores. Characters Windows won't take in a file name are dropped. */
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 const plainBase = (c: Check) => safe(stcLabel(c.stcNo)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '');
-export const reportName = (c: Check) => plainBase(c) + ' report.pdf';
+export const reportName = (c: Check) => plainBase(c) + (isSaleOut(c) ? ' report and release note.pdf' : ' report.pdf');
 export const detailsName = (c: Check) => plainBase(c) + ' details.csv';
 export const todoName = (c: Check) => plainBase(c) + ' head office to do.txt';
 export const zipName = (c: Check) => plainBase(c) + '.zip';
@@ -77,7 +77,7 @@ export function plainPhotoName(c: Check, config: Config, p: { section: string; r
   } else if (p.section === 'R') {
     name = config.readings.find((r) => r.id === p.refId)?.name || 'Reading';
   } else {
-    name = sideWord(config.shots.find((s) => s.id === p.refId)?.label || p.refId || 'Photo');
+    name = sideWord(shotLabel(config, p.refId) || p.refId || 'Photo');
   }
   return safe(name + (p.section !== 'D' && p.shot > 1 ? ' ' + p.shot : '')) + '.jpg';
 }
@@ -102,9 +102,30 @@ export function damageName(code: string | null, config: Config) {
 /* ---------------- What applies ---------------- */
 
 export interface Shot { id: string; label: string; title: string; guide: string; frame?: string; section: 'P' | 'T'; nn: number }
+/* From the business: a sale is toned down to four photos, front, both sides and the back. */
+export const SALES_SHOTS: { id: string; label: string }[] = [
+  { id: 'front', label: 'Front' }, { id: 'ns_side', label: 'Nearside' }, { id: 'os_side', label: 'Offside' }, { id: 'rear', label: 'Rear' },
+];
+export const isSales = (c: Pick<Check, 'line'>) => c.line === 'sales';
+/** Sold and heading to the customer: the check out sheet comes with a release note. */
+export const isSaleOut = (c: Pick<Check, 'line' | 'direction'>) => c.line === 'sales' && c.direction === 'OUT';
+export function shotLabel(config: Config, id: string | null): string {
+  return config.shots.find((s) => s.id === id)?.label || SALES_SHOTS.find((s) => s.id === id)?.label || '';
+}
+/** What the trailer's job is, for the line under each choice (from the business). */
+export function lineText(dir: Direction, line: 'sales' | 'rental'): string {
+  if (dir === 'IN') return line === 'sales' ? 'Newly-purchased stock' : 'Returning from our customer';
+  return line === 'sales' ? 'Sold and heading to the customer' : 'Going on rent to the customer';
+}
+export const lineName = (line: 'sales' | 'rental') => (line === 'sales' ? 'Trailer sales' : 'Rental');
+
 export function shotsFor(c: Check, config: Config): Shot[] {
   const list: Shot[] = [];
   let n = 0;
+  if (isSales(c)) {
+    const front = config.shots.find((s) => s.id === 'front');
+    return SALES_SHOTS.map((s, i) => ({ id: s.id, label: s.label, title: s.label, guide: s.id === 'front' ? front?.guide || '' : '', frame: undefined, section: 'P' as const, nn: i + 1 }));
+  }
   config.shots.forEach((s: ShotDef) => {
     if (!applies(s.types, c.trailerType)) return;
     n++;
@@ -133,11 +154,15 @@ export function readingsFor(c: Check, config: Config): ReadingDef[] {
 }
 export const strapsApply = (c: Check, config: Config) => applies(config.strapsTypes, c.trailerType);
 export const tyreKeys = (c: Check) => tyreShots(c).map((s) => s.id.replace('tyre_', ''));
+/** Tyre photos: none, from the business. A damaged tyre is marked as damage, which needs its close-up. */
+export const tyrePhotos = (_c: Check): Shot[] => [];
 
 /* ---------------- Progress ---------------- */
 
 export type StepState = 'done' | 'todo' | 'miss' | 'lock';
-export interface StepStatus { id: StepId; name: string; sub: string; state: StepState; missing: { text: string; step: StepId; target?: string }[]; required: boolean }
+export interface StepStatus { id: StepId; name: string; sub: string; state: StepState; missing: { text: string; step: StepId; target?: string }[]; required: boolean;
+  /** Gaps that never stop a send (photos, and most of a sale). The step stays to do until it has been opened once. */
+  soft: number }
 
 export function photoFor(photos: PhotoMeta[], section: 'P' | 'T' | 'D', refId: string, shot = 1) {
   return photos.find((p) => p.section === section && p.refId === refId && p.shot === shot && !p.removedAt);
@@ -147,18 +172,20 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
   const out: StepStatus[] = [];
   for (const s of config.steps) {
     if (!s.enabled) continue;
-    const st: StepStatus = { id: s.id, name: s.name, sub: '', state: 'todo', missing: [], required: true };
+    const st: StepStatus = { id: s.id, name: s.name, sub: '', state: 'todo', missing: [], required: true, soft: 0 };
+    /* From the business: a sale needs the four photos looked at, damage and the signatures. The rest is filled in if it can be. */
+    const soft = isSales(c) && (s.id === 'items' || s.id === 'tyres' || s.id === 'readings' || s.id === 'seals');
     if (s.id === 'trailer') {
       /* The collecting reg is optional both ways (from the business): a customer can drop a trailer off.
          Coming in, say where from; a newly bought one needs no customer. */
-      if (c.direction === 'IN' && !c.inReason) st.missing.push({ text: 'Returning from customer or newly purchased?', step: 'trailer' });
+      if (!c.line && c.direction === 'IN' && !c.inReason) st.missing.push({ text: 'Trailer sales or rental?', step: 'trailer' });
       if (!(c.direction === 'IN' && c.inReason === 'new') && !c.customer.trim()) st.missing.push({ text: 'No customer', step: 'trailer' });
       st.sub = fleetTag(c) + (c.customer ? ' · ' + c.customer : '');
     } else if (s.id === 'photos') {
-      const all = [...shotsFor(c, config), ...tyreShots(c)];
+      /* From the business: photos never stop a send, so nobody is stuck where one can't be taken. The count still shows. */
+      const all = [...shotsFor(c, config), ...tyrePhotos(c)];
       const done = all.filter((x) => photoFor(photos, x.section, x.id));
-      all.filter((x) => !photoFor(photos, x.section, x.id)).forEach((x) => st.missing.push({ text: 'Photo: ' + x.label, step: 'photos', target: x.id }));
-      if (!c.axles) st.missing.push({ text: 'Tyre photos: how many axles?', step: 'tyres' });
+      st.soft = all.length - done.length;
       st.sub = done.length + ' of ' + all.length + ' taken';
     } else if (s.id === 'damage') {
       const live = c.pins.filter((p) => !p.removedAt);
@@ -166,7 +193,6 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
       live.forEach((p) => {
         if (!p.type) st.missing.push({ text: 'Damage ' + p.number + ': what kind', step: 'damage', target: p.id });
         if (!photoFor(photos, 'D', p.id, 1)) st.missing.push({ text: 'Damage ' + p.number + ': close-up', step: 'damage', target: p.id });
-        if (!photoFor(photos, 'D', p.id, 2)) st.missing.push({ text: 'Damage ' + p.number + ': wide shot', step: 'damage', target: p.id });
       });
       if (c.direction === 'IN') c.oldPins.filter((o) => !o.verdict).forEach((o) => st.missing.push({ text: 'Damage ' + o.letter + ': still there or repaired', step: 'damage', target: o.id }));
       const old = c.oldPins.length;
@@ -181,12 +207,12 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
       });
       st.sub = answered.length + ' of ' + items.length + ' done';
     } else if (s.id === 'tyres') {
-      if (!c.axles) { st.missing.push({ text: 'Tyres: how many axles?', step: 'tyres' }); st.sub = 'Required'; }
+      if (!c.axles) { st.missing.push({ text: 'Tyres: how many axles?', step: 'tyres' }); st.sub = soft ? '' : 'Required'; }
       else {
         const keys = tyreKeys(c);
         keys.filter((k) => c.tyres[k]?.depth == null).forEach((k) => st.missing.push({ text: 'Tyres: ' + (k.startsWith('ns') ? 'nearside' : 'offside') + ' axle ' + k.split('_')[1], step: 'tyres', target: k }));
         const n = keys.filter((k) => c.tyres[k]?.depth != null).length;
-        st.sub = n ? n + ' of ' + keys.length + ' readings' : 'Required';
+        st.sub = n ? n + ' of ' + keys.length + ' readings' : soft ? '' : 'Required';
       }
     } else if (s.id === 'readings') {
       const rs = readingsFor(c, config);
@@ -196,15 +222,17 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
     } else if (s.id === 'seals') {
       if (!c.cleanliness) st.missing.push({ text: 'How clean is it?', step: 'seals' });
       st.sub = c.cleanliness || '';
-    } else if (s.id === 'sign') {
-      st.sub = c.signature ? ([c.userName, c.customerNotPresent ? '' : c.customerSignedName].filter(Boolean).join(' and ') + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')) : 'Your signature and the ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + '’s';
+    }
+    if (soft) { st.soft = st.missing.length; st.missing = st.missing.filter((m) => m.step !== s.id); st.soft -= st.missing.length; }
+    if (s.id === 'sign') {
+      st.sub = c.signature ? ([c.userName, c.customerNotPresent ? '' : c.customerSignedName].filter(Boolean).join(' and ') + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')) : 'Your signature and the ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + '’s' + (isSaleOut(c) ? ', with the release note' : '');
     }
     out.push(st);
   }
   const before = out.filter((x) => x.id !== 'sign');
   out.forEach((x) => {
     if (x.id === 'sign') x.state = c.signature ? 'done' : before.some((b) => b.missing.length) ? 'lock' : 'todo';
-    else x.state = !x.missing.length ? 'done' : tried ? 'miss' : 'todo';
+    else x.state = x.missing.length ? (tried ? 'miss' : 'todo') : x.soft && !(c.seen || []).includes(x.id) ? 'todo' : 'done';
   });
   /* A step with nothing yet done shows its own state. Damage with no answer is to do, not done. */
   return out;

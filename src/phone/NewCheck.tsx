@@ -11,7 +11,7 @@ import { findExact, findStarting, findClose, repName, isMine, normKey, type Foun
 import { useSession } from '../lib/session';
 import { DEFAULT_DEPOT, depots } from '../lib/depots';
 import { useConfig, getConfig } from '../lib/config';
-import { DELIVERY_TITLE, DELIVERY_BODY, detectType, typeName, stcLabel, tailLiftFitted, rearDoorsFitted, motExpired, dirWord, steps as stepList, percent } from '../lib/check';
+import { DELIVERY_TITLE, DELIVERY_BODY, detectType, typeName, stcLabel, tailLiftFitted, rearDoorsFitted, motExpired, dirWord, steps as stepList, percent, lineName, lineText } from '../lib/check';
 import { dayMonYear, time, started } from '../lib/format';
 import { fill } from '../data/defaults';
 import { uuid } from '../lib/ids';
@@ -21,7 +21,7 @@ import { useOnline } from './useCheck';
 
 export function ChooseDirection() {
   const nav = useNavigate();
-  const cards: [Direction, string, string, string][] = [['OUT', 'Check out', 'It’s leaving us', 'send'], ['IN', 'Check in', 'It’s coming back to us', 'undo']];
+  const cards: [Direction, string, string, string][] = [['OUT', 'Check out', 'It’s leaving us', 'send'], ['IN', 'Check in', 'It’s coming in to us', 'undo']];
   return (
     <div style={css(screen)}>
       {topbar('New check', { close: true, onBack: () => nav('/') })}
@@ -37,6 +37,31 @@ export function ChooseDirection() {
           ))}
         </div>
         <div style={css('font-size:15px;color:' + MU + ';line-height:1.45')}>Not sure? If the customer is collecting it, it&rsquo;s a check out.</div>
+      </>)}
+    </div>
+  );
+}
+
+/* From the business: straight after check in or check out, trailer sales or rental. Drawn like the cards above. */
+export function ChooseLine() {
+  const nav = useNavigate();
+  const { dir } = useParams();
+  const direction: Direction = dir === 'in' ? 'IN' : 'OUT';
+  const cards: ['sales' | 'rental', string][] = [['sales', 'truck'], ['rental', 'clock']];
+  return (
+    <div style={css(screen)}>
+      {topbar(dirWord(direction), { onBack: () => nav('/new') })}
+      {scroll(<>
+        <div style={css('font-family:' + PT + ';font-weight:800;font-size:26px;letter-spacing:-0.03em')}>Trailer sales or rental?</div>
+        <div style={css('display:flex;flex-direction:column;gap:12px')}>
+          {cards.map((c) => (
+            <button key={c[0]} type="button" className="k-tap k-reset" onClick={() => nav('/new/' + (dir === 'in' ? 'in' : 'out') + '/' + c[0])}
+              style={css('min-height:120px;padding:18px;border-radius:12px;border:2px solid ' + N + ';background:' + W + ';display:flex;align-items:center;gap:16px;width:100%;color:' + N + ';text-align:left')}>
+              <span style={css('flex:none;width:60px;height:60px;border-radius:10px;background:' + N05 + ';display:flex;align-items:center;justify-content:center')}>{ic(c[1], 32, N)}</span>
+              <span><span style={css('display:block;font-family:' + PT + ';font-weight:800;font-size:24px')}>{lineName(c[0])}</span><span style={css('font-size:16px;color:' + MU)}>{lineText(direction, c[0])}</span></span>
+            </button>
+          ))}
+        </div>
       </>)}
     </div>
   );
@@ -97,13 +122,14 @@ async function lastDone(key: string): Promise<Last | null> {
 
 /* Check out and check in share this screen, so switching between them starts it afresh. */
 export function FindTrailer() {
-  const { dir } = useParams();
-  return <Find key={dir} />;
+  const { dir, line } = useParams();
+  return <Find key={dir + '/' + line} />;
 }
 
 function Find() {
-  const { dir } = useParams();
+  const { dir, line: ln } = useParams();
   const direction: Direction = dir === 'in' ? 'IN' : 'OUT';
+  const line: 'sales' | 'rental' = ln === 'sales' ? 'sales' : 'rental';
   const nav = useNavigate();
   const { user } = useSession();
   const { config, number, sites } = useConfig();
@@ -219,18 +245,19 @@ function Find() {
     if (done && done.direction === direction) flags.repeat = done.ref || done.at;
     /* On hire: going out, it goes to that customer; coming in, it comes back from them. */
     const hire = t?.on_hire && t.hire_customer;
-    /* Check in: on hire means it is coming back; with the supplier means it is newly bought. Otherwise the person picks. */
-    const inReason: 'return' | 'new' | null = direction !== 'IN' ? null : t?.on_hire ? 'return' : t && atSupplier(t) ? 'new' : null;
+    /* From the business: checking in, trailer sales is stock we have bought and rental is coming back from our customer. */
+    const inReason: 'return' | 'new' | null = direction !== 'IN' ? null : line === 'sales' ? 'new' : 'return';
+    const rent = line === 'rental';
     const c: Check = {
       id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: depotList.find((d) => d.name === site)?.id || '', siteName: site,
       direction, stcNo: t ? t.stc_no : typedNo(q), cNo: t?.c_no || null, onStockSheet: !!t, trailer: t, trailerType: type,
       axles: t?.axle_count || null, tailLift: tailLiftFitted(t), rearDoors: rearDoorsFitted(t),
-      customer: (inReason === 'new' ? t?.supplier : hire ? t!.hire_customer : t?.customer) || '',
-      customerSource: inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
+      customer: (inReason === 'new' ? t?.supplier : rent && hire ? t!.hire_customer : t?.customer) || '',
+      customerSource: inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : rent && hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
       collectingReg: '', accountNo: '', orderNo: '',
       /* Hire details are for a trailer going out. Coming in, nothing is filled. */
-      ratePerWeek: direction === 'OUT' && hire && t!.hire_rate ? '£' + t!.hire_rate : '', rateSource: direction === 'OUT' && hire && t!.hire_rate ? 'fleet' : 'typed', replacementValue: '',
-      inReason: direction === 'IN' ? inReason : null, droppedOff: false,
+      ratePerWeek: rent && direction === 'OUT' && hire && t!.hire_rate ? '£' + t!.hire_rate : '', rateSource: rent && direction === 'OUT' && hire && t!.hire_rate ? 'fleet' : 'typed', replacementValue: '',
+      inReason: direction === 'IN' ? inReason : null, droppedOff: false, regBy: null, line, seen: [],
       flags, configVersion: number, status: 'draft', version: 1, parentId: null,
       damageAnswer: null, pins: [], oldPins, nextPin: 1, items: {}, tyres: {}, readings: {}, readingNotes: {}, straps: null, seal: '', doorsLock: false, cleanliness: null,
       signature: null, signedAt: null, notes: '', createdAt: now, updatedAt: now, sentAt: null, currentStep: 'trailer', corrections: [],
@@ -240,7 +267,7 @@ function Find() {
   }
 
   const match = pick || (exact && exact.length === 1 ? exact[0] : null);
-  const bar = topbar('Which trailer?', { sub: dirWord(direction), save: online ? 'saved' : 'off', onBack: () => (stage === 'find' ? nav('/new') : setStage('find')) });
+  const bar = topbar('Which trailer?', { sub: dirWord(direction) + ' · ' + lineName(line), save: online ? 'saved' : 'off', onBack: () => (stage === 'find' ? nav('/new/' + dir) : setStage('find')) });
   const field = (
     <>
       <label htmlFor="tn" style={css('font-weight:700;font-size:16px')}>Trailer number</label>

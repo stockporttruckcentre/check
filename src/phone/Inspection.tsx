@@ -15,7 +15,7 @@ import { useSession } from '../lib/session';
 import { db, kvGet } from '../lib/db';
 import { queueSend, useSync, kick, pushDraft } from '../lib/sync';
 import { supabase } from '../lib/supabase';
-import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, tyreShots, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, type Shot, type StepStatus } from '../lib/check';
+import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, tyrePhotos, lineName, lineText, isSaleOut, type Shot, type StepStatus } from '../lib/check';
 import { num, time } from '../lib/format';
 import { buzz } from '../lib/photo';
 import type { Check, Config, PhotoMeta, StepId, ItemAnswer } from '../data/types';
@@ -27,6 +27,14 @@ const STEP_PATH: Record<StepId, string> = { trailer: 'trailer', photos: 'photos'
 function useInspection() {
   const { id } = useParams();
   const h = useCheck(id);
+  const loc = useLocation();
+  /* A step counts as seen once opened, so gaps that never stop a send no longer hold it at to do. */
+  const here = (Object.keys(STEP_PATH) as StepId[]).find((k) => loc.pathname.endsWith('/' + STEP_PATH[k]));
+  const seen = h.check?.seen;
+  useEffect(() => {
+    if (!h.check || h.check.status !== 'draft' || !here || here === 'sign' || (seen || []).includes(here)) return;
+    h.update((d) => { d.seen = [...(d.seen || []), here]; });
+  }, [h.check?.id, here, seen]); // eslint-disable-line
   const cfg = h.check ? configFor(h.check.configVersion) : null;
   const st = useMemo(() => (h.check && cfg ? stepList(h.check, cfg, h.photos, !!h.check.tried) : []), [h.check, cfg, h.photos]);
   const pr = percent(st);
@@ -41,11 +49,11 @@ function nextAfter(st: StepStatus[], from: StepId): StepStatus | null {
   const order = [...st.slice(i + 1), ...st.slice(0, i)];
   return order.find((s) => s.state !== 'done' && s.id !== 'sign') || st.find((s) => s.id === 'sign' && s.state !== 'done') || null;
 }
-function nextButton(st: StepStatus[], from: StepId, go: (s: StepId | 'review') => void) {
+function nextButton(st: StepStatus[], from: StepId, go: (s: StepId | 'review') => void, kind: 'p' | 's' = 'p') {
   const n = nextAfter(st, from);
   const missing = missingAll(st);
-  if (!n || (n.id === 'sign' && missing.length)) return btn(missing.length ? 'Next: Check everything' : 'Next: Sign', 'p', { onClick: () => go(missing.length ? 'review' : 'sign') });
-  return btn('Next: ' + n.name, 'p', { onClick: () => go(n.id) });
+  if (!n || (n.id === 'sign' && missing.length)) return btn(missing.length ? 'Next: Check everything' : 'Next: Sign', kind, { onClick: () => go(missing.length ? 'review' : 'sign') });
+  return btn('Next: ' + n.name, kind, { onClick: () => go(n.id) });
 }
 function Loading() { return <div style={css(screen)} />; }
 function Gone() {
@@ -148,60 +156,75 @@ export function Customer() {
   const photosTaken = x.photos.some((p) => !p.removedAt);
   const tag = c.customerSource === 'stock' ? srcTag('Stock sheet', true) : c.customerSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in');
   const inn = c.direction === 'IN', fromNew = inn && c.inReason === 'new';
+  /* Checks started before the choice existed: a check in knows from where it came. */
+  const line = c.line || (inn && c.inReason ? (c.inReason === 'new' ? 'sales' : 'rental') : null);
   const go = (s: StepId | 'review') => nav('/check/' + c.id + '/' + (s === 'review' ? 'review' : STEP_PATH[s]));
   return (
     <div style={css(screen)}>
       {bar(inn ? 'Where it’s from' : 'Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
       {scroll(<>
-        {inn ? <div role="radiogroup" aria-label="Where is it coming from?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
-          {([['return', 'Returning from customer'], ['new', 'Newly purchased']] as const).map(([k, label]) => {
-            const on = c.inReason === k;
+        {/* Trailer sales or rental, picked at the start; changed here if it was wrong (from the business). */}
+        <div role="radiogroup" aria-label="Trailer sales or rental?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
+          {(['sales', 'rental'] as const).map((k) => {
+            const on = line === k;
             return <button key={k} type="button" role="radio" aria-checked={on} className="k-tap k-reset"
               onClick={() => x.update((d) => {
-                if (d.inReason === k) return;
-                d.inReason = k;
-                /* Swap in what the sheets say for this kind of arrival, unless they typed their own. */
+                if (d.line === k) return;
+                d.line = k;
+                if (d.direction === 'IN') d.inReason = k === 'sales' ? 'new' : 'return';
+                /* Swap in what the sheets say for this kind of job, unless they typed their own. */
                 if (d.customerSource !== 'typed' || !d.customer.trim()) {
-                  const t = d.trailer;
-                  d.customer = (k === 'new' ? t?.supplier : (t?.on_hire && t.hire_customer) || t?.customer) || '';
-                  d.customerSource = !d.customer ? 'typed' : k === 'new' ? 'stock' : t?.on_hire && t.hire_customer ? 'fleet' : 'stock';
+                  const t = d.trailer, hire = t?.on_hire && t.hire_customer ? t.hire_customer : null;
+                  const fromSupplier = d.direction === 'IN' && k === 'sales';
+                  d.customer = (fromSupplier ? t?.supplier : k === 'rental' && hire ? hire : t?.customer) || '';
+                  d.customerSource = !d.customer ? 'typed' : !fromSupplier && k === 'rental' && hire ? 'fleet' : 'stock';
                 }
               })}
-              style={css('min-height:64px;border-radius:8px;border:' + (on ? 3 : 2) + 'px solid ' + (on ? N : '#A3A39D') + ';background:' + (on ? N : W) + ';color:' + (on ? W : N) + ';display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;font-weight:700;font-size:16px;line-height:1.2;padding:6px')}>
-              {on ? ic('tick', 18, W, 3) : null}{label}
+              style={css('min-height:72px;border-radius:8px;border:' + (on ? 3 : 2) + 'px solid ' + (on ? N : '#A3A39D') + ';background:' + (on ? N : W) + ';color:' + (on ? W : N) + ';display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;line-height:1.2;padding:6px')}>
+              <span style={css('display:flex;align-items:center;gap:6px;font-weight:700;font-size:16px')}>{on ? ic('tick', 18, W, 3) : null}{lineName(k)}</span>
+              <span style={css('font-size:13px;' + (on ? '' : 'color:' + MU))}>{lineText(c.direction, k)}</span>
             </button>;
           })}
-        </div> : null}
-        {inn && !c.inReason ? <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>Pick one to carry on.</div> : null}
-        {!inn || c.inReason ? <Field id="cust" label={fromNew ? 'Supplier' : 'Customer'} req={!fromNew} ph={fromNew ? 'Optional' : undefined} tag={tag} value={c.customer}
+        </div>
+        {!line ? <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>Pick one to carry on.</div> : null}
+        {!inn || line ? <Field id="cust" label={fromNew ? 'Supplier' : 'Customer'} req={!fromNew} ph={fromNew ? 'Optional' : undefined} tag={tag} value={c.customer}
           onChange={(v) => x.update((d) => { d.customer = v; if (d.customerSource !== 'typed' && v !== (fromNew ? d.trailer?.supplier : d.trailer?.hire_customer || d.trailer?.customer)) d.customerSource = 'typed'; })} /> : null}
+        {/* From the business: whose vehicle is collecting or delivering, theirs or ours, then its reg. One tick at a time;
+            the plate stays locked until one is ticked. */}
         <div style={css('display:flex;flex-direction:column;gap:6px')}>
-          <label htmlFor="reg" style={css('font-weight:700;font-size:15px')}>Collecting vehicle reg <span style={css('font-weight:400;color:' + SU)}>Optional</span></label>
-          <div style={css('display:flex;gap:10px;align-items:stretch')}>
-            {inn ? <button type="button" role="checkbox" aria-checked={!!c.droppedOff} className="k-tap k-reset" onClick={() => x.update((d) => { d.droppedOff = !d.droppedOff; })}
-              style={css('flex:none;max-width:48%;min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (c.droppedOff ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
-              <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (c.droppedOff ? G : N) + ';background:' + (c.droppedOff ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{c.droppedOff ? ic('tick', 18, W, 3) : null}</span>
-              <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>{fromNew ? 'Supplier dropped off' : 'Customer dropped off'}</span>
-            </button> : null}
-            <div style={css('flex:1;min-width:0;overflow:hidden;min-height:56px;display:flex;align-items:center;padding:0 10px;border-radius:8px;background:' + (c.droppedOff ? '#EFEFEC' : W) + ';border:2px solid #A3A39D')}>
-              {plate(<input id="reg" value={c.droppedOff ? '' : c.collectingReg} disabled={!!c.droppedOff} title={c.droppedOff ? 'Not needed: it was dropped off' : undefined}
-                onChange={(e) => x.update((d) => { d.collectingReg = e.target.value.toUpperCase(); })} autoCapitalize="characters" autoComplete="off"
-                style={css('width:' + (inn ? '6.2em' : '7.5em') + ';min-width:0;border:0;outline:none;background:transparent;font:inherit;letter-spacing:inherit;color:#111')} />, inn ? 0.8 : 1)}
-            </div>
+          <div style={css('font-weight:700;font-size:15px')}>{inn ? 'Delivering vehicle' : 'Collecting vehicle'} <span style={css('font-weight:400;color:' + SU)}>Optional</span></div>
+          <div role="radiogroup" aria-label={inn ? 'Whose vehicle is delivering it?' : 'Whose vehicle is collecting it?'} style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
+            {([['party', fromNew ? 'Supplier' : 'Customer'], ['stc', 'STC']] as const).map(([k, label]) => {
+              const on = c.regBy === k;
+              return <button key={k} type="button" role="checkbox" aria-checked={on} className="k-tap k-reset"
+                onClick={() => x.update((d) => { d.regBy = d.regBy === k ? null : k; })}
+                style={css('min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (on ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
+                <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (on ? G : N) + ';background:' + (on ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{on ? ic('tick', 18, W, 3) : null}</span>
+                <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>{label}</span>
+              </button>;
+            })}
+          </div>
+          <label htmlFor="reg" style={css('font-weight:700;font-size:15px;margin-top:4px')}>Reg</label>
+          <div style={css('min-width:0;overflow:hidden;min-height:56px;display:flex;align-items:center;padding:0 10px;border-radius:8px;background:' + (c.regBy ? W : '#EFEFEC') + ';border:2px solid #A3A39D;opacity:' + (c.regBy ? 1 : 0.6))}>
+            {plate(<input id="reg" value={c.collectingReg} disabled={!c.regBy} title={c.regBy ? undefined : 'Tick ' + (fromNew ? 'Supplier' : 'Customer') + ' or STC first'}
+              onChange={(e) => x.update((d) => { d.collectingReg = e.target.value.toUpperCase(); })} autoCapitalize="characters" autoComplete="off"
+              style={css('width:7.5em;min-width:0;border:0;outline:none;background:transparent;font:inherit;letter-spacing:inherit;color:#111')} />, 1)}
           </div>
         </div>
         {!inn ? <>
-          <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:8px;display:flex;justify-content:space-between;align-items:center')}>Hire details {c.rateSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in')}</div>
+          <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:8px;display:flex;justify-content:space-between;align-items:center')}>{line === 'sales' ? 'Sale details' : <>Hire details {c.rateSource === 'fleet' ? srcTag('Fleet Serve', true) : srcTag('Typed in')}</>}</div>
           <div style={css('font-size:15px;color:' + MU + ';margin-top:-4px')}>All optional. Leave blank if you don&rsquo;t have them.</div>
           <div style={css('display:grid;grid-template-columns:1fr 1fr;gap:10px')}>
             <Field id="acc" label="Account no" ph="Optional" value={c.accountNo} onChange={(v) => x.update((d) => { d.accountNo = v; })} autoCap />
             <Field id="ord" label="Order no" ph="Optional" value={c.orderNo} onChange={(v) => x.update((d) => { d.orderNo = v; })} />
-            <Field id="rate" label="Rate / week" ph="Optional" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
-            <Field id="rep" label="Replace value" ph="Optional" value={c.replacementValue} inputMode="decimal" onChange={(v) => x.update((d) => { d.replacementValue = v; })} />
+            {line === 'sales' ? null : <>
+              <Field id="rate" label="Rate / week" ph="Optional" value={c.ratePerWeek} inputMode="decimal" onChange={(v) => x.update((d) => { d.ratePerWeek = v; d.rateSource = 'typed'; })} />
+              <Field id="rep" label="Replace value" ph="Optional" value={c.replacementValue} inputMode="decimal" onChange={(v) => x.update((d) => { d.replacementValue = v; })} />
+            </>}
           </div>
         </> : null}
         <div style={css('margin-top:8px')}>
-          {btn('Change trailer', 's', { h: 56, onClick: () => nav('/new/' + c.direction.toLowerCase()), ...(photosTaken ? { title: 'Photos are already taken for this trailer' } : {}) })}
+          {btn('Change trailer', 's', { h: 56, onClick: () => nav('/new/' + c.direction.toLowerCase() + '/' + (line || 'rental')), ...(photosTaken ? { title: 'Photos are already taken for this trailer' } : {}) })}
         </div>
       </>, 'gap:10px')}
       {footer(nextButton(x.st, 'trailer', go))}
@@ -254,7 +277,7 @@ export function Photos() {
   if (x.check === undefined) return <Loading />;
   if (!x.check) return <Gone />;
   const c = x.check, cfg = x.cfg;
-  const shots = shotsFor(c, cfg), tyres = tyreShots(c);
+  const shots = shotsFor(c, cfg), tyres = tyrePhotos(c);
   const all = [...shots, ...tyres];
   const have = (s: Shot) => photoFor(x.photos, s.section, s.id);
   /* Shots are made afresh each render, so they are found by what they are, not by which object they are. */
@@ -283,15 +306,9 @@ export function Photos() {
         <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
           {shots.map((s) => { const p = have(s); return <div key={s.id}>{p ? <Thumb p={p} label={s.label} st={stateOf(p)} onClick={() => setView(p.id)} /> : <EmptySlot label={s.label} onClick={() => setCam(s)} />}</div>; })}
         </div>
-        <div style={css('font-weight:800;font-size:15px;margin-top:4px')}>Tyres, one per axle per side</div>
-        {c.axles
-          ? <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
-              {tyres.map((s) => { const p = have(s); return <div key={s.id}>{p ? <Thumb p={p} label={s.label} st={stateOf(p)} onClick={() => setView(p.id)} /> : <EmptySlot small label={s.label} onClick={() => setCam(s)} />}</div>; })}
-            </div>
-          : <AxlesAsk c={c} update={x.update} />}
       </>)}
       {tst ? <div style={css('position:fixed;left:16px;right:16px;bottom:110px;z-index:30;max-width:568px;margin:0 auto')}>{toast(tst.k, tst.t)}</div> : null}
-      {footer(nextMissing() ? btn('Take photo: ' + nextMissing()!.label, 'p', { ic: 'cam', onClick: () => setCam(nextMissing()) }) : nextButton(x.st, 'photos', go))}
+      {footer(nextMissing() ? <>{btn('Take photo: ' + nextMissing()!.label, 'p', { ic: 'cam', onClick: () => setCam(nextMissing()) })}{nextButton(x.st, 'photos', go, 's')}</> : nextButton(x.st, 'photos', go))}
       {cam ? <Camera title={cam.title} n={(indexOf(cam) + 1) + ' OF ' + all.length} guide={cam.guide} frame={cam.frame}
         review={cam.id === 'nsf' ? 'Is the whole corner in?' : undefined}
         earlier={x.photos.filter((p) => !p.removedAt && p.section !== 'D' && p.refId !== cam.id && hashes[p.id]).map((p) => ({ label: all.find((s) => s.id === p.refId)?.label || '', hash: hashes[p.id] }))}
@@ -611,8 +628,10 @@ export function Sign() {
   const loc = useLocation();
   const ours = useRef<PadApi | null>(null);
   const theirs = useRef<PadApi | null>(null);
+  const release = useRef<PadApi | null>(null);
   const [has, setHas] = useState(false);
   const [hasTheirs, setHasTheirs] = useState(false);
+  const [hasRelease, setHasRelease] = useState(false);
   const [busy, setBusy] = useState(false);
   const preview = new URLSearchParams(loc.search).get('preview') === 'draft' || isPreview();
   if (x.check === undefined) return <Loading />;
@@ -623,20 +642,26 @@ export function Sign() {
   const Party = party === 'supplier' ? 'Supplier' : 'Customer';
   const theirName = (c.customerSignedName || '').trim();
   const head = (t: string) => <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:6px')}>{t}</div>;
+  const sub = (t: string) => <div style={css('font-weight:800;font-size:16px;margin-top:4px')}>{t}</div>;
+  /* From the business: a sale going out is signed twice by the customer. The check out sheet is about the trailer's
+     condition; the release note closes the sale and hands the trailer over as theirs. */
+  const sale = isSaleOut(c);
+  const forWho = c.customer ? c.customer : 'the customer';
   async function send() {
     if (busy) return;
     const away = !!c.customerNotPresent;
     const sig = ours.current?.data() || null, sig2 = away ? null : theirs.current?.data() || null;
-    if (!sig || (!away && (!sig2 || !theirName))) return;
+    const sig3 = away || !sale ? null : release.current?.data() || null;
+    if (!sig || (!away && (!sig2 || !theirName || (sale && !sig3)))) return;
     setBusy(true);
     const now = new Date().toISOString();
-    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
+    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
     const latest = await db.checks.get(c.id);
     if (latest) await queueSend(latest);
     buzz('long');
     nav('/check/' + c.id + '/sent', { replace: true });
   }
-  const left = !has ? 'Sign in your box to send' : c.customerNotPresent ? '' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : '';
+  const left = !has ? 'Sign in your box to send' : c.customerNotPresent ? '' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : sale && !hasRelease ? 'Customer signs the release note to send' : '';
   return (
     <div style={css(screen)}>
       {topbar('Sign', { sub: fleetTag(c) + ' · ' + dirWord(c.direction), save: x.save, prog: missing.length ? x.pr.pct : 100, progLabel: missing.length ? x.pr.done + ' of ' + x.pr.total + ' steps' : 'All steps done', onBack: () => nav('/check/' + c.id) })}
@@ -647,7 +672,7 @@ export function Sign() {
         <SigPad label="Sign here with your finger" api={ours} onChange={setHas} />
         <div style={css('font-size:16px')}><b>{c.userName}</b> &middot; {c.userRole.replace(' staff', '')} &middot; {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {time(new Date())}</div>
         {head(Party)}
-        <button type="button" role="checkbox" aria-checked={!!c.customerNotPresent} className="k-tap k-reset" onClick={() => { setHasTheirs(false); x.update((d) => { d.customerNotPresent = !d.customerNotPresent; }); }}
+        <button type="button" role="checkbox" aria-checked={!!c.customerNotPresent} className="k-tap k-reset" onClick={() => { setHasTheirs(false); setHasRelease(false); x.update((d) => { d.customerNotPresent = !d.customerNotPresent; }); }}
           style={css('min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (c.customerNotPresent ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
           <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (c.customerNotPresent ? G : N) + ';background:' + (c.customerNotPresent ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{c.customerNotPresent ? ic('tick', 18, W, 3) : null}</span>
           <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>Nobody here to sign</span>
@@ -656,8 +681,19 @@ export function Sign() {
           <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>Whoever is {c.direction === 'IN' ? 'handing it over' : 'collecting it'}. It may be a driver for {c.customer ? c.customer : 'the ' + party}.</div>
           <Field id="their-name" label="Name of the person signing" req value={c.customerSignedName || ''}
             onChange={(v) => x.update((d) => { d.customerSignedName = v; })} />
-          <div style={css('font-size:17px;line-height:1.45')}>I agree this is a true record of the trailer{c.direction === 'IN' ? ' handed over' : ' collected'}{c.customer ? ' for ' + c.customer : ''}.</div>
-          <SigPad label={Party + ' signs here with a finger'} api={theirs} onChange={setHasTheirs} />
+          {sale ? <>
+            {sub('1 of 2: Check out sheet')}
+            <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>About the trailer&rsquo;s condition, as recorded on this check.</div>
+            <div style={css('font-size:17px;line-height:1.45')}>I&rsquo;ve looked over the trailer and I&rsquo;m happy with its condition, as recorded on this check out sheet.</div>
+            <SigPad label="Customer signs the check out sheet here with a finger" api={theirs} onChange={setHasTheirs} />
+            {sub('2 of 2: Release note')}
+            <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>About the sale as a whole: it is finished and the trailer is handed over.</div>
+            <div style={css('font-size:17px;line-height:1.45')}>I take receipt of this trailer from STC Sales &amp; Leasing for {forWho}. I&rsquo;m happy with the sale from start to finish and agree it is complete.</div>
+            <SigPad label="Customer signs the release note here with a finger" api={release} onChange={setHasRelease} />
+          </> : <>
+            <div style={css('font-size:17px;line-height:1.45')}>I agree this is a true record of the trailer{c.direction === 'IN' ? ' handed over' : ' collected'}{c.customer ? ' for ' + c.customer : ''}.</div>
+            <SigPad label={Party + ' signs here with a finger'} api={theirs} onChange={setHasTheirs} />
+          </>}
         </>}
       </>)}
       {footer(missing.length
