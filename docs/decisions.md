@@ -94,3 +94,11 @@ pack does not say and something had to be built. Each one can be changed.
 - Blur check: Laplacian variance under 25 on the 400px copy. Dark: mean brightness under 40 of 255. Near copy: 8% of a 64 bit difference hash.
 - Pinch zoom on the upright damage view stops at 4x.
 - A photo that will not fit under 150KB even at 1280px and quality 55 is shrunk further rather than refused.
+
+## The report fits one page (from the business, 10 Dec 2026)
+
+- General checks are in three columns, not two.
+- When the customer or supplier signs too (or "Nobody here to sign" is ticked), both signatures share one row, half each. Beside each box: who signed and when, and for ours the role and site. The customer's name is already in the details above, so the "For" cell is dropped there. A check with only our signature keeps the full-width row. The release note page is unchanged.
+- A trailer with no STC number shows just "C number / chassis" in the Asset cell. The notice under the details says the STC number is needed.
+- The "Photos in zip" column says "Close-up" and "Wide shot", the same words as the file names in the zip, instead of codes like D01_1.
+- An empty folder is left out of the zip, so a check with no tyre or reading photos has no "Tyres and readings" folder.

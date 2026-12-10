@@ -29,8 +29,7 @@ export async function buildZip(
   /* The office's to-do list, only when the check raised something for them to do. */
   const todo = officeTodoText(c);
   if (todo) zip.file(todoName(c), todo, { compression: 'DEFLATE' });
-  /* The three folders are always there, so the office always sees the same tree. */
-  for (const name of new Set(Object.values(FOLDERS))) zip.folder(name);
+  /* From the business: a folder with nothing in it is left out of the zip. Folders come from the files put in them. */
   const used = new Set<string>();
   for (const p of live) {
     const blob = await getBlob(p);

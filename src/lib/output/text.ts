@@ -48,7 +48,8 @@ export const regText = (c: Check) => {
 
 /** "STC 4418 / C10772": the stock number first, from the business. */
 export const assetShort = (c: Check) => noStc(c)
-  ? ['No STC number yet', c.cNo, chassisOf(c) ? 'chassis ' + chassisOf(c) : ''].filter(Boolean).join(' / ')
+  /* No STC number yet: just the C number and the chassis, from the business. The notice under the details says it's needed. */
+  ? [c.cNo, chassisOf(c)].filter(Boolean).join(' / ') || 'No STC number yet'
   : stcLabel(c.stcNo) + (c.cNo ? ' / ' + c.cNo : '');
 export const chassisOf = (c: Check) => c.chassisNo || c.trailer?.chassis_no || '';
 /** "BOR001 / 4471" */
@@ -66,18 +67,16 @@ export function typeCell(code: string | null, config: Config): string {
 
 /** "D01_1, D01_2", or "D03_1 to D03_3" when there are three or more in a row. */
 export function photoRefs(pin: DamagePin, photos?: PhotoMeta[]): string {
-  const nn = 'D' + String(pin.number).padStart(2, '0');
   let shots: number[];
   if (photos) {
     shots = [...new Set(photos.filter((p) => p.section === 'D' && p.refId === pin.id && !p.removedAt).map((p) => p.shot))].sort((a, b) => a - b);
   } else {
-    /* No photo list given: the close-up and the wide shot, which every pin must have. */
-    shots = [1, 2];
+    /* No photo list given: the close-up, which every pin must have. */
+    shots = [1];
   }
-  if (!shots.length) return '';
-  const run = shots.every((s, i) => i === 0 || s === shots[i - 1] + 1);
-  if (shots.length >= 3 && run) return nn + '_' + shots[0] + ' to ' + nn + '_' + shots[shots.length - 1];
-  return shots.map((s) => nn + '_' + s).join(', ');
+  /* In the same words as the photo's file name in the zip, so the office can match them. */
+  const word = (n: number) => (n === 1 ? 'Close-up' : n === 2 ? 'Wide shot' : 'Photo ' + n);
+  return shots.map((n, i) => (i ? word(n).toLowerCase() : word(n))).join(', ');
 }
 
 /** "On record since 12 Sep. Still there." or "Repaired." */

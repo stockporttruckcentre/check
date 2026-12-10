@@ -318,7 +318,7 @@ function Record({ row, onChanged, onOpen }: { row: CheckRow; onChanged: () => vo
   /* ---- Damage: the PDF's damage table (source/08 S_output) ---- */
   const metas = photos.map(toMeta);
   const damageTab = dt(['No', 'Where', 'Type', 'Note', 'Photos in zip'], [
-    ...livePins(check).map((p) => ({ key: p.id, cells: [<b style={css('font-weight:800;color:' + R)}>{p.number}</b>, p.zone, typeCell(p.type, cfg), p.note, <span style={css('font-family:' + MO)}>{photoRefs(p, metas)}</span>] })),
+    ...livePins(check).map((p) => ({ key: p.id, cells: [<b style={css('font-weight:800;color:' + R)}>{p.number}</b>, p.zone, typeCell(p.type, cfg), p.note, photoRefs(p, metas)] })),
     ...check.oldPins.map((o) => ({ key: o.id, cells: [<b style={css('font-weight:800;color:#8A8F99')}>{o.letter}</b>, o.zone, typeCell(o.type, cfg), oldNote(o), ''] })),
   ], '0.8fr 0.8fr 0.8fr 1.8fr 0.8fr');
 
