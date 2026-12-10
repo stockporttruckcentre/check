@@ -34,6 +34,7 @@ export function emailRows(c: Check, config: Config): [string, string][] {
     ['Collected by', regText(c)],
     ['Rate', c.direction === 'IN' ? '' : rateLong(c)],
     ['Checked by', [c.userName, c.siteName, time(when(c))].filter(Boolean).join(', ')],
+    ['Signed for ' + partyLabel(c).toLowerCase() + ' by', c.customerSignedName || ''],
     ['New damage', damageLine(c)],
     ['Tyres', tyreSummary(c, config)],
   ];

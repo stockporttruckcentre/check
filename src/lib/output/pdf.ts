@@ -733,27 +733,39 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
 
   /* ---- Signature: the box, then who, role, site and when along the same row ---- */
   const SIG_W = 130, SIG_H = 40, SIG_PAD = 5;
-  await ensure(SIG_H);
-  /* The cells first, at least the box's height, so the box can match them and every label sits on one line. */
-  const rowH = grid(doc, [
+  async function sigRow(title: string, img: string | null | undefined, cells: GridCell[]) {
+    await ensure(SIG_H);
+    /* The cells first, at least the box's height, so the box can match them and every label sits on one line. */
+    const rowH = grid(doc, cells, X0 + SIG_W + GAP, f.y, CW - SIG_W - GAP, 3, SIG_PAD, SIG_H, { centre: true }) - f.y;
+    bd(doc);
+    doc.rect(mm(X0 + 0.5), mm(f.y + 0.5), mm(SIG_W - 1), mm(rowH - 1), 'S');
+    label(doc, title, X0 + 7, f.y + 1 + SIG_PAD);
+    if (img) {
+      try {
+        const prop = doc.getImageProperties(img);
+        const sy = f.y + 1 + SIG_PAD + lh('m', 7) + 2;
+        const bw = SIG_W - 14, bh = f.y + rowH - 4 - sy;
+        const sc = Math.min(bw / prop.width, bh / prop.height);
+        const iw = prop.width * sc, ih = prop.height * sc;
+        doc.addImage(img, 'PNG', mm(X0 + 7 + (bw - iw) / 2), mm(sy + (bh - ih) / 2), mm(iw), mm(ih));
+      } catch { /* an unreadable signature leaves the box empty, and the cells still name who signed */ }
+    }
+    f.y += rowH + GAP;
+  }
+  await sigRow('Signature', c.signature, [
     { label: 'Signed by', value: c.userName },
     { label: 'Role and site', value: [c.userRole, c.siteName].filter(Boolean).join(', ') },
     { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
-  ], X0 + SIG_W + GAP, f.y, CW - SIG_W - GAP, 3, SIG_PAD, SIG_H, { centre: true }) - f.y;
-  bd(doc);
-  doc.rect(mm(X0 + 0.5), mm(f.y + 0.5), mm(SIG_W - 1), mm(rowH - 1), 'S');
-  label(doc, 'Signature', X0 + 7, f.y + 1 + SIG_PAD);
-  if (c.signature) {
-    try {
-      const prop = doc.getImageProperties(c.signature);
-      const sy = f.y + 1 + SIG_PAD + lh('m', 7) + 2;
-      const bw = SIG_W - 14, bh = f.y + rowH - 4 - sy;
-      const sc = Math.min(bw / prop.width, bh / prop.height);
-      const iw = prop.width * sc, ih = prop.height * sc;
-      doc.addImage(c.signature, 'PNG', mm(X0 + 7 + (bw - iw) / 2), mm(sy + (bh - ih) / 2), mm(iw), mm(ih));
-    } catch { /* an unreadable signature leaves the box empty, and the cells still name who signed */ }
+  ]);
+  /* From the business: the customer (or whoever hands over or collects for them) signs too, under their typed name. */
+  if (c.customerSignature || c.customerSignedName) {
+    const party = partyLabel(c);
+    await sigRow(party + ' signature', c.customerSignature, [
+      { label: 'Signed by', value: c.customerSignedName || '' },
+      { label: 'For', value: c.customer || '' },
+      { label: 'Signed', value: c.customerSignedAt ? dateTime(c.customerSignedAt) : '' },
+    ]);
   }
-  f.y += rowH + GAP;
 
   /* ---- Footers, now the page count is known ---- */
   const pages = doc.getNumberOfPages();
