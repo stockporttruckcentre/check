@@ -758,10 +758,10 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
   ]);
   /* From the business: the customer (or whoever hands over or collects for them) signs too, under their typed name. */
-  if (c.customerSignature || c.customerSignedName) {
+  if (c.customerSignature || c.customerSignedName || c.customerNotPresent) {
     const party = partyLabel(c);
-    await sigRow(party + ' signature', c.customerSignature, [
-      { label: 'Signed by', value: c.customerSignedName || '' },
+    await sigRow(party + ' signature', c.customerNotPresent ? null : c.customerSignature, [
+      { label: 'Signed by', value: c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || '' },
       { label: 'For', value: c.customer || '' },
       { label: 'Signed', value: c.customerSignedAt ? dateTime(c.customerSignedAt) : '' },
     ]);

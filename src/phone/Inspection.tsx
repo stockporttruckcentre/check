@@ -625,17 +625,18 @@ export function Sign() {
   const head = (t: string) => <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:6px')}>{t}</div>;
   async function send() {
     if (busy) return;
-    const sig = ours.current?.data() || null, sig2 = theirs.current?.data() || null;
-    if (!sig || !sig2 || !theirName) return;
+    const away = !!c.customerNotPresent;
+    const sig = ours.current?.data() || null, sig2 = away ? null : theirs.current?.data() || null;
+    if (!sig || (!away && (!sig2 || !theirName))) return;
     setBusy(true);
     const now = new Date().toISOString();
-    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.customerSignedName = theirName; d.customerSignedAt = now; });
+    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
     const latest = await db.checks.get(c.id);
     if (latest) await queueSend(latest);
     buzz('long');
     nav('/check/' + c.id + '/sent', { replace: true });
   }
-  const left = !has ? 'Sign in your box to send' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : '';
+  const left = !has ? 'Sign in your box to send' : c.customerNotPresent ? '' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : '';
   return (
     <div style={css(screen)}>
       {topbar('Sign', { sub: fleetTag(c) + ' · ' + dirWord(c.direction), save: x.save, prog: missing.length ? x.pr.pct : 100, progLabel: missing.length ? x.pr.done + ' of ' + x.pr.total + ' steps' : 'All steps done', onBack: () => nav('/check/' + c.id) })}
@@ -646,11 +647,18 @@ export function Sign() {
         <SigPad label="Sign here with your finger" api={ours} onChange={setHas} />
         <div style={css('font-size:16px')}><b>{c.userName}</b> &middot; {c.userRole.replace(' staff', '')} &middot; {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {time(new Date())}</div>
         {head(Party)}
-        <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>Whoever is {c.direction === 'IN' ? 'handing it over' : 'collecting it'}. It may be a driver for {c.customer ? c.customer : 'the ' + party}.</div>
-        <Field id="their-name" label="Name of the person signing" req value={c.customerSignedName || ''}
-          onChange={(v) => x.update((d) => { d.customerSignedName = v; })} />
-        <div style={css('font-size:17px;line-height:1.45')}>I agree this is a true record of the trailer{c.direction === 'IN' ? ' handed over' : ' collected'}{c.customer ? ' for ' + c.customer : ''}.</div>
-        <SigPad label={Party + ' signs here with a finger'} api={theirs} onChange={setHasTheirs} />
+        <button type="button" role="checkbox" aria-checked={!!c.customerNotPresent} className="k-tap k-reset" onClick={() => { setHasTheirs(false); x.update((d) => { d.customerNotPresent = !d.customerNotPresent; }); }}
+          style={css('min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (c.customerNotPresent ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
+          <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (c.customerNotPresent ? G : N) + ';background:' + (c.customerNotPresent ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{c.customerNotPresent ? ic('tick', 18, W, 3) : null}</span>
+          <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>Nobody here to sign</span>
+        </button>
+        {c.customerNotPresent ? null : <>
+          <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>Whoever is {c.direction === 'IN' ? 'handing it over' : 'collecting it'}. It may be a driver for {c.customer ? c.customer : 'the ' + party}.</div>
+          <Field id="their-name" label="Name of the person signing" req value={c.customerSignedName || ''}
+            onChange={(v) => x.update((d) => { d.customerSignedName = v; })} />
+          <div style={css('font-size:17px;line-height:1.45')}>I agree this is a true record of the trailer{c.direction === 'IN' ? ' handed over' : ' collected'}{c.customer ? ' for ' + c.customer : ''}.</div>
+          <SigPad label={Party + ' signs here with a finger'} api={theirs} onChange={setHasTheirs} />
+        </>}
       </>)}
       {footer(missing.length
         ? btn(missing.length + (missing.length === 1 ? ' thing left' : ' things left'), 'p', { onClick: () => nav('/check/' + c.id + '/review') })

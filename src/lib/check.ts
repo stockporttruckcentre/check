@@ -197,7 +197,7 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
       if (!c.cleanliness) st.missing.push({ text: 'How clean is it?', step: 'seals' });
       st.sub = c.cleanliness || '';
     } else if (s.id === 'sign') {
-      st.sub = c.signature ? ([c.userName, c.customerSignedName].filter(Boolean).join(' and ') + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')) : 'Your signature and the ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + '’s';
+      st.sub = c.signature ? ([c.userName, c.customerNotPresent ? '' : c.customerSignedName].filter(Boolean).join(' and ') + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')) : 'Your signature and the ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + '’s';
     }
     out.push(st);
   }
