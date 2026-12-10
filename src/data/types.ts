@@ -83,6 +83,12 @@ export interface Check {
   droppedOff?: boolean;
   /** Whose vehicle collected or delivered it: the customer's (the supplier's for newly-purchased stock) or ours. The reg is that vehicle's. */
   regBy?: 'party' | 'stc' | null;
+  /** Newly-purchased stock that isn't on the stock sheet yet: the chassis number typed in, as it has no STC number. */
+  chassisNo?: string | null;
+  /** Newly-purchased stock: the photos are to be taken later, so the report and email say they are still needed. */
+  photosLater?: boolean;
+  /** The photos still to take, kept when it is sent. */
+  photosMissing?: string[];
   flags: { notYourTrailer?: string; unexpected?: boolean; wrongSite?: string; atSupplier?: string; delivery?: boolean; motExpired?: string; notOnSheet?: boolean; noStcNumber?: boolean; repeat?: string };
   configVersion: number; status: CheckStatus; version: number; parentId: string | null;
   damageAnswer: 'none' | 'yes' | null; pins: DamagePin[]; oldPins: OldPin[]; nextPin: number;

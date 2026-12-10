@@ -149,19 +149,31 @@ function Find() {
   const [typing, setTyping] = useState(false);
   const [people, setPeople] = useState<{ name: string; aliases: string[] }[]>([]);
   const [count, setCount] = useState<number | null>(null);
+  /* From the business: checking in newly-purchased stock makes a new record. It has no STC number yet,
+     so it is found, or started, by its chassis number and C number. */
+  const newStock = direction === 'IN' && line === 'sales';
+  const [chassis, setChassis] = useState('');
+  const [cnum, setCnum] = useState('');
+  useEffect(() => { if (newStock) setQ(chassis.trim() || cnum.trim()); }, [newStock, chassis, cnum]);
   useEffect(() => { kvGet<{ name: string; aliases: string[] }[]>('people').then((p) => setPeople(p || [])); db.trailers.count().then(setCount); }, []);
 
   useEffect(() => {
     let on = true;
     const t = setTimeout(async () => {
-      const [e, s] = await Promise.all([findExact(q), findStarting(q)]);
+      let [e, s] = await Promise.all([findExact(q), findStarting(q)]);
+      if (newStock) {
+        /* Either number finds it; nothing is suggested from part of a number. */
+        const more = cnum.trim() && chassis.trim() ? await findExact(cnum) : [];
+        e = [...e, ...more.filter((m) => !e.some((x) => x.t.stc_no === m.t.stc_no))];
+        s = [];
+      }
       if (!on) return;
       setExact(q.trim() ? e : null); setStarting(s);
       if (e.length === 1) setPick(e[0]); else setPick(null);
-      setClose(q.trim() && !e.length && !s.length ? await findClose(q) : []);
+      setClose(q.trim() && !e.length && !s.length && !newStock ? await findClose(q) : []);
     }, 150);
     return () => { on = false; clearTimeout(t); };
-  }, [q]);
+  }, [q, cnum]); // eslint-disable-line
 
   if (!user) return null;
   const me = { name: user.name, aliases: user.aliases };
@@ -212,7 +224,7 @@ function Find() {
     const done = await lastDone(key);
     const rep = f ? repName(f.t, direction) : null;
     const gates: Gate[] = [];
-    if (f?.t.no_stc) gates.push('nostc');
+    if (f?.t.no_stc && !newStock) gates.push('nostc');
     /* From the business: a trailer checked out last time should be checked in next, and the other way round. */
     if (done && done.direction === direction) gates.push('again');
     if (f && rep && knownRep(rep) && !isMine(rep, me) && config.alerts.notYourTrailer !== false) gates.push('notmine');
@@ -241,7 +253,7 @@ function Find() {
       else if (fl.some((x) => x.title.startsWith('Stock sheet says'))) flags.wrongSite = t.location || '';
       if (direction === 'OUT' && !(t.on_sales_order || t.sold || t.on_hire)) flags.unexpected = true;
     } else flags.notOnSheet = true;
-    if (t?.no_stc) flags.noStcNumber = true;
+    if (t?.no_stc || (!t && newStock)) flags.noStcNumber = true;
     if (done && done.direction === direction) flags.repeat = done.ref || done.at;
     /* On hire: going out, it goes to that customer; coming in, it comes back from them. */
     const hire = t?.on_hire && t.hire_customer;
@@ -250,7 +262,8 @@ function Find() {
     const rent = line === 'rental';
     const c: Check = {
       id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: depotList.find((d) => d.name === site)?.id || '', siteName: site,
-      direction, stcNo: t ? t.stc_no : typedNo(q), cNo: t?.c_no || null, onStockSheet: !!t, trailer: t, trailerType: type,
+      direction, stcNo: t ? t.stc_no : newStock ? 'NOSTC-' + normKey(chassis || cnum) : typedNo(q), cNo: t?.c_no || (newStock && cnum.trim() ? cnum.trim().toUpperCase() : null),
+      chassisNo: t ? t.chassis_no || null : newStock ? chassis.trim().toUpperCase() || null : null, onStockSheet: !!t, trailer: t, trailerType: type,
       axles: t?.axle_count || null, tailLift: tailLiftFitted(t), rearDoors: rearDoorsFitted(t),
       customer: (inReason === 'new' ? t?.supplier : rent && hire ? t!.hire_customer : t?.customer) || '',
       customerSource: inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : rent && hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
@@ -268,7 +281,16 @@ function Find() {
 
   const match = pick || (exact && exact.length === 1 ? exact[0] : null);
   const bar = topbar('Which trailer?', { sub: dirWord(direction) + ' · ' + lineName(line), save: online ? 'saved' : 'off', onBack: () => (stage === 'find' ? nav('/new/' + dir) : setStage('find')) });
-  const field = (
+  const big = 'min-height:64px;display:flex;align-items:center;padding:0 16px;border-radius:8px;background:' + W + ';border:3px solid ' + N + ';font-family:' + MO + ';font-weight:800;font-size:24px;letter-spacing:0.04em;color:' + N + ';outline:none;width:100%';
+  const field = newStock ? (
+    <>
+      <div style={css('font-size:15px;color:' + MU + ';line-height:1.45')}>A trailer we&rsquo;ve just bought won&rsquo;t have an STC number yet. Type its chassis number and C number: the office gives it an STC number from this check.</div>
+      <label htmlFor="ch" style={css('font-weight:700;font-size:16px')}>Chassis number <span style={css('color:#CF2417')}>*</span></label>
+      <input id="ch" autoFocus value={chassis} onChange={(e) => setChassis(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" style={css(big)} />
+      <label htmlFor="cn" style={css('font-weight:700;font-size:16px')}>C number</label>
+      <input id="cn" value={cnum} onChange={(e) => setCnum(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" placeholder="e.g. C10772" style={css(big)} />
+    </>
+  ) : (
     <>
       <label htmlFor="tn" style={css('font-weight:700;font-size:16px')}>Trailer number</label>
       <input id="tn" autoFocus value={q} onChange={(e) => setQ(e.target.value)} autoCapitalize="characters" autoComplete="off" inputMode="text" placeholder="e.g. C10772"
@@ -435,13 +457,16 @@ function Find() {
             })}
           </div>
         ) : null}
-        {none ? <>
+        {none && newStock ? banner('ok', 'New to the stock sheet', 'Carry on and pick the trailer type. Head office will add it to the stock sheet and give it an STC number.') : null}
+        {none && !newStock ? <>
           {banner('err', q.trim().toUpperCase() + ' isn’t on the fleet list', 'Check the number on the front of the trailer.' + (close.length ? ' Did you mean one of these?' : ''))}
           {close.map((f) => <div key={f.t.stc_no}>{stepRow(f.matched, typeName(detectType(f.t, config), config) + (f.t.on_hire ? ' · out to ' + (f.t.hire_customer || 'a customer') : f.t.location ? ' · ' + f.t.location : ''), 'todo', { onClick: () => setQ(f.matched) })}</div>)}
         </> : null}
       </>, 'gap:10px')}
       {footer(match
         ? btn('Yes, this is the trailer', 'p', { onClick: () => confirm(match) })
+        : newStock
+          ? (chassis.trim() ? btn('Carry on: new trailer', 'p', { onClick: () => confirm(null) }) : btn('Type the chassis number', 'p', { title: 'Type the chassis number first', onClick: () => document.getElementById('ch')?.focus() }))
         : none
           ? btn('Trailer not on the list', 's', { h: 56, onClick: () => confirm(null) })
           : btn(many ? 'Pick one of them' : 'Type the trailer number', 'p', { title: 'Type a number first', onClick: () => document.getElementById('tn')?.focus() }))}

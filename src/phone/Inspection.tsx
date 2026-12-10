@@ -15,7 +15,7 @@ import { useSession } from '../lib/session';
 import { db, kvGet } from '../lib/db';
 import { queueSend, useSync, kick, pushDraft } from '../lib/sync';
 import { supabase } from '../lib/supabase';
-import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, tyrePhotos, lineName, lineText, isSaleOut, type Shot, type StepStatus } from '../lib/check';
+import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, tyrePhotos, lineName, lineText, isSaleOut, isNewStock, photosOwed, noStc, type Shot, type StepStatus } from '../lib/check';
 import { num, time } from '../lib/format';
 import { buzz } from '../lib/photo';
 import type { Check, Config, PhotoMeta, StepId, ItemAnswer } from '../data/types';
@@ -163,6 +163,7 @@ export function Customer() {
     <div style={css(screen)}>
       {bar(inn ? 'Where it’s from' : 'Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
       {scroll(<>
+        {noStc(c) ? banner('warn', 'No STC number yet', 'It’s on the check in sheet and the email as needed. Head office will give it one.' + (c.chassisNo ? ' Chassis ' + c.chassisNo + '.' : '')) : null}
         {/* Trailer sales or rental is picked before the trailer, so it is not asked again (from the business).
             Only a check started before that choice existed asks it here. */}
         {line ? null : <div role="radiogroup" aria-label="Trailer sales or rental?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
@@ -286,6 +287,8 @@ export function Photos() {
   const indexOf = (s: Shot) => all.findIndex((x) => same(x, s));
   const nextMissing = (after?: Shot) => { const i = after ? indexOf(after) : -1; return [...all.slice(i + 1), ...all.slice(0, i + 1)].find((s) => !have(s) && !(after && same(s, after))) || null; };
   const taken = all.filter(have).length;
+  /* From the business: newly-purchased stock can have its photos taken later. */
+  const later = isNewStock(c);
   const go = (s: StepId | 'review') => nav('/check/' + c.id + '/' + (s === 'review' ? 'review' : STEP_PATH[s]));
   const sent = c.status !== 'draft';
   const stateOf = (p: PhotoMeta) => (sent ? (p.uploadedAt ? 'done' : 'pend') : 'done');
@@ -303,13 +306,16 @@ export function Photos() {
       {bar('Photos', c, x.save, x.pr, () => nav('/check/' + c.id))}
       {scroll(<>
         {!x.online ? banner('off', 'No signal', 'Photos are saved on this phone. They’ll send by themselves.') : null}
+        {later && c.photosLater && nextMissing() ? banner('warn', 'Photos to take later', 'The check in sheet and the email will say they’re still needed.', 'Take them now', () => x.update((d) => { d.photosLater = false; })) : null}
         <div style={css('display:flex;justify-content:space-between;align-items:center')}><span style={css('font-weight:800;font-size:17px')}>{taken} of {all.length || shots.length} taken</span></div>
         <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
           {shots.map((s) => { const p = have(s); return <div key={s.id}>{p ? <Thumb p={p} label={s.label} st={stateOf(p)} onClick={() => setView(p.id)} /> : <EmptySlot label={s.label} onClick={() => setCam(s)} />}</div>; })}
         </div>
       </>)}
       {tst ? <div style={css('position:fixed;left:16px;right:16px;bottom:110px;z-index:30;max-width:568px;margin:0 auto')}>{toast(tst.k, tst.t)}</div> : null}
-      {footer(nextMissing() ? <>{btn('Take photo: ' + nextMissing()!.label, 'p', { ic: 'cam', onClick: () => setCam(nextMissing()) })}{nextButton(x.st, 'photos', go, 's')}</> : nextButton(x.st, 'photos', go))}
+      {footer(nextMissing() ? <>{btn('Take photo: ' + nextMissing()!.label, 'p', { ic: 'cam', onClick: () => setCam(nextMissing()) })}{later && !c.photosLater
+        ? btn('Take them later', 's', { onClick: async () => { await x.update((d) => { d.photosLater = true; }); const n = nextAfter(x.st, 'photos'); go(n && n.id !== 'sign' ? n.id : missingAll(x.st).length ? 'review' : 'sign'); } })
+        : nextButton(x.st, 'photos', go, 's')}</> : nextButton(x.st, 'photos', go))}
       {cam ? <Camera title={cam.title} n={(indexOf(cam) + 1) + ' OF ' + all.length} guide={cam.guide} frame={cam.frame}
         review={cam.id === 'nsf' ? 'Is the whole corner in?' : undefined}
         earlier={x.photos.filter((p) => !p.removedAt && p.section !== 'D' && p.refId !== cam.id && hashes[p.id]).map((p) => ({ label: all.find((s) => s.id === p.refId)?.label || '', hash: hashes[p.id] }))}
@@ -656,7 +662,8 @@ export function Sign() {
     if (!sig || (!away && (!sig2 || !theirName || (sale && !sig3)))) return;
     setBusy(true);
     const now = new Date().toISOString();
-    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
+    const owed = photosOwed(c, x.cfg, x.photos);
+    await x.update((d) => { d.photosLater = owed.length > 0; d.photosMissing = owed; d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
     const latest = await db.checks.get(c.id);
     if (latest) await queueSend(latest);
     buzz('long');

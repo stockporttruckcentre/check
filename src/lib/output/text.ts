@@ -2,7 +2,7 @@
    email body cannot disagree. Wording follows source/08 S_output. */
 import type { Check, Config, DamagePin, OldPin, PhotoMeta, ItemAnswer, ItemDef } from '../../data/types';
 import type { View } from '../../kit/drawings';
-import { VIEW_NAMES, damageName, typeName, stcLabel, tyreKeys } from '../check';
+import { VIEW_NAMES, damageName, typeName, stcLabel, tyreKeys, noStc, isNewStock } from '../check';
 import { dayMon, dayMonYear, time } from '../format';
 
 /** The order the pack draws the views in on page 1: NS, OS, rear, front. Roof last. */
@@ -47,7 +47,10 @@ export const regText = (c: Check) => {
 };
 
 /** "STC 4418 / C10772": the stock number first, from the business. */
-export const assetShort = (c: Check) => stcLabel(c.stcNo) + (c.cNo ? ' / ' + c.cNo : '');
+export const assetShort = (c: Check) => noStc(c)
+  ? ['No STC number yet', c.cNo, chassisOf(c) ? 'chassis ' + chassisOf(c) : ''].filter(Boolean).join(' / ')
+  : stcLabel(c.stcNo) + (c.cNo ? ' / ' + c.cNo : '');
+export const chassisOf = (c: Check) => c.chassisNo || c.trailer?.chassis_no || '';
 /** "BOR001 / 4471" */
 export const accountOrder = (c: Check) => [c.accountNo, c.orderNo].filter((x) => x && x.trim()).join(' / ');
 
@@ -129,8 +132,14 @@ export function officeTodo(c: Check): string[] {
   const f = c.flags || {};
   const stc = stcLabel(c.stcNo), site = c.siteName, out = c.direction === 'OUT';
   const todo: string[] = [];
-  if (f.notOnSheet) todo.push('Add ' + stc + ' to the stock sheet. It was checked ' + (out ? 'out' : 'in') + ' at ' + site + ' but isn\u2019t on it.');
-  if (f.noStcNumber) todo.push('Give chassis ' + (c.trailer?.chassis_no || stc) + ' an STC number on the stock sheet.');
+  const ids = [c.cNo ? 'C number ' + c.cNo : '', chassisOf(c) ? 'chassis ' + chassisOf(c) : ''].filter(Boolean).join(', ');
+  /* From the business: newly-purchased stock has no STC number yet, and may not be on the stock sheet. */
+  if (isNewStock(c) && f.notOnSheet) todo.push('Add the new trailer (' + (ids || stc) + ') to the stock sheet and give it an STC number. It was bought' + (c.customer ? ' from ' + c.customer : '') + ' and checked in at ' + site + '.');
+  else {
+    if (f.notOnSheet) todo.push('Add ' + stc + ' to the stock sheet. It was checked ' + (out ? 'out' : 'in') + ' at ' + site + ' but isn\u2019t on it.');
+    if (noStc(c)) todo.push('Give ' + (ids || stc) + ' an STC number on the stock sheet.');
+  }
+  if (c.photosLater) todo.push('Photos of ' + (c.cNo || ids || stc) + ' weren\u2019t taken at check in and are still needed' + (c.photosMissing?.length ? ': ' + c.photosMissing.join(', ') : '') + '.');
   if (f.delivery) todo.push('Update the stock sheet location for ' + stc + ' from Supplier to ' + site + '. It has been delivered.');
   if (f.wrongSite) todo.push(out
     ? 'Correct the stock sheet location for ' + stc + '. It said ' + f.wrongSite + ', but the trailer was checked out at ' + site + '.'
