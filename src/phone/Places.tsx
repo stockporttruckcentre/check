@@ -1,6 +1,6 @@
 /* The four places yard staff use (source/05 S_ia): Home, New check, Unfinished,
    History, and Me under the user icon on Home (source/03 S_nav rules). */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { liveQuery } from 'dexie';
 import { css } from '../kit/css';
@@ -143,6 +143,33 @@ export function History() {
     supabase.from('checks').select('id, ref, direction, stc_no, c_no, customer, collecting_reg, status, sent_at, created_at, new_damage').eq('status', 'sent').is('deleted_at', null)
       .order('sent_at', { ascending: false }).limit(100).then(({ data }) => setServer((data || []) as Row[]));
   }, [online]);
+  /* From the business: hold a record down (or right click it) to mark it as a test record, so the
+     test records can be removed before go live and the live ones kept. The flag lives on the server. */
+  const [tests, setTests] = useState<Set<string>>(new Set());
+  const [marking, setMarking] = useState<Row | null>(null);
+  const [markErr, setMarkErr] = useState('');
+  useEffect(() => {
+    if (!online) return;
+    supabase.from('checks').select('id').eq('is_test', true).then(({ data }) => setTests(new Set((data || []).map((r) => r.id as string))));
+  }, [online]);
+  const hold = useRef<{ t: number; fired: boolean }>({ t: 0, fired: false });
+  const holdStart = (r: Row) => { hold.current.fired = false; window.clearTimeout(hold.current.t); hold.current.t = window.setTimeout(() => { hold.current.fired = true; setMarkErr(''); setMarking(r); }, 550); };
+  /* Lifting the finger after the sheet has opened sends a tap to the sheet's backdrop, which would
+     close it at once: that one tap is swallowed. */
+  const holdEnd = () => {
+    window.clearTimeout(hold.current.t);
+    if (!hold.current.fired) return;
+    hold.current.fired = false;
+    const eat = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
+    document.addEventListener('click', eat, { capture: true, once: true });
+    window.setTimeout(() => document.removeEventListener('click', eat, { capture: true }), 400);
+  };
+  async function setTest(r: Row, on: boolean) {
+    const { error } = await supabase.rpc('set_check_test', { p_id: r.id, p_test: on });
+    if (error) { setMarkErr(online ? 'Couldn’t save that. This check may not have reached the office yet.' : 'No signal. Try again when you have signal.'); return; }
+    setTests((t) => { const n = new Set(t); if (on) n.add(r.id); else n.delete(r.id); return n; });
+    setMarking(null);
+  }
   const rows: Row[] = useMemo(() => {
     const fromPhone: Row[] = local.map((c) => ({ id: c.id, ref: c.ref, direction: c.direction, stc_no: c.stcNo, c_no: c.cNo, customer: c.customer, collecting_reg: c.collectingReg, status: c.status, sent_at: c.sentAt, created_at: c.createdAt, new_damage: c.pins.filter((p) => !p.removedAt && p.status === 'new').length }));
     const ids = new Set(fromPhone.map((r) => r.id));
@@ -167,9 +194,12 @@ export function History() {
         {server === null && online
           ? [0, 1, 2].map((i) => <div key={i} style={css('padding:16px;border-radius:8px;background:' + W + ';border:1px solid ' + BL)}><div style={css('width:40%;height:18px;border-radius:4px;background:#EFEFEC')} /><div style={css('display:flex;gap:10px;margin-top:14px')}><div style={css('width:90px;height:40px;border-radius:6px;background:#E2E2DE')} /><div style={css('flex:1')}><div style={css('width:70%;height:14px;border-radius:4px;background:#EFEFEC')} /><div style={css('width:50%;height:14px;border-radius:4px;background:#EFEFEC;margin-top:8px')} /></div></div></div>)
           : shown.map((r) => (
-            <button key={r.id} type="button" className="k-tap k-reset" onClick={() => nav(r.status === 'draft' ? '/check/' + r.id : r.status === 'waiting' ? '/check/' + r.id + '/sending' : '/history/' + r.id)}
-              style={css('display:block;width:100%;text-align:left;background:' + W + ';border:1px solid ' + BL + ';border-radius:8px;padding:18px;color:' + N)}>
-              <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center')}>{badge(r.direction === 'OUT' ? 'CHECK OUT' : 'CHECK IN', r.direction === 'OUT' ? 'out' : 'in')}<span style={css('font-size:14px;color:' + MU)}>{when(r.sent_at || r.created_at)}</span></div>
+            <button key={r.id} type="button" className="k-tap k-reset"
+              onClick={() => { nav(r.status === 'draft' ? '/check/' + r.id : r.status === 'waiting' ? '/check/' + r.id + '/sending' : '/history/' + r.id); }}
+              onContextMenu={(e) => { e.preventDefault(); window.clearTimeout(hold.current.t); setMarkErr(''); setMarking(r); }}
+              onPointerDown={(e) => { if (e.pointerType !== 'mouse') holdStart(r); }} onPointerUp={holdEnd} onPointerCancel={() => window.clearTimeout(hold.current.t)}
+              style={css('display:block;width:100%;text-align:left;background:' + W + ';border:1px solid ' + BL + ';border-radius:8px;padding:18px;color:' + N + ';user-select:none;-webkit-user-select:none;-webkit-touch-callout:none')}>
+              <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center')}><span style={css('display:flex;gap:8px;flex-wrap:wrap')}>{badge(r.direction === 'OUT' ? 'CHECK OUT' : 'CHECK IN', r.direction === 'OUT' ? 'out' : 'in')}{tests.has(r.id) ? badge('TEST RECORD', 'warn') : null}</span><span style={css('font-size:14px;color:' + MU)}>{when(r.sent_at || r.created_at)}</span></div>
               <div style={css('display:flex;align-items:center;gap:12px;margin-top:14px')}>{fleet(r.c_no || stcLabel(r.stc_no))}<div style={css('min-width:0;overflow-wrap:anywhere')}><div style={css('font-weight:700;font-size:17px')}>{r.customer || 'No customer'}</div>{r.collecting_reg ? <div style={css('font-size:14px;color:' + MU)}>Collecting: <b style={css('font-family:' + MO)}>{r.collecting_reg}</b></div> : null}</div></div>
               <div style={css('display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid ' + BD)}>
                 {r.status === 'sent' ? badge('✓ SENT', 'ok') : r.status === 'waiting' ? badge('⏱ WAITING TO SEND', 'pend') : badge('UNFINISHED', 'draft')}
@@ -179,6 +209,15 @@ export function History() {
           ))}
         {server !== null && !shown.length ? <div style={css('font-size:16px;color:' + MU + ';text-align:center;padding:20px')}>{online ? 'No checks yet.' : 'No signal. Only checks on this phone are shown.'}</div> : null}
       </>)}
+      {marking ? sheet(<>
+        <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>{(marking.direction === 'OUT' ? 'Check out' : 'Check in') + ', ' + (marking.c_no || stcLabel(marking.stc_no))}</div>
+        <div style={css('font-size:16px;color:' + MU)}>{tests.has(marking.id) ? 'This is marked as a test record.' : 'Mark this as a test record if it wasn’t a real check.'}</div>
+        {markErr ? banner('err', markErr) : null}
+        {!online ? btn(tests.has(marking.id) ? 'Not a test record' : 'Mark as test record', 'dis', { title: 'Needs signal' })
+          : tests.has(marking.id) ? btn('Not a test record', 'p', { onClick: () => setTest(marking, false) })
+          : btn('Mark as test record', 'p', { onClick: () => setTest(marking, true) })}
+        {btn('Cancel', 'g', { h: 56, onClick: () => setMarking(null) })}
+      </>, { onClose: () => setMarking(null), label: 'Test record' }) : null}
       {bnav(3, { go, unfinished: local.filter((c) => c.status === 'draft').length })}
     </div>
   );
