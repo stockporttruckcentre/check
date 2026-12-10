@@ -575,15 +575,12 @@ export function Review() {
 }
 
 /* ---------------- 15 · Sign and send (source/04 s15) ---------------- */
-export function Sign() {
-  const x = useInspection();
-  const nav = useNavigate();
-  const loc = useLocation();
+/* One signature box, as drawn in s15. The screen has two: ours, and the customer's (from the business). */
+type PadApi = { data: () => string | null };
+function SigPad(p: { label: string; api: React.MutableRefObject<PadApi | null>; onChange: (has: boolean) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
-  const [has, setHas] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const preview = new URLSearchParams(loc.search).get('preview') === 'draft' || isPreview();
+  const has = useRef(false);
   useEffect(() => {
     const cv = canvas.current;
     if (!cv) return;
@@ -591,45 +588,74 @@ export function Sign() {
     cv.width = Math.round(r.width * 2); cv.height = Math.round(r.height * 2);
     const ctx = cv.getContext('2d')!;
     ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = N;
-  }, [x.check?.id]); // eslint-disable-line
+    p.api.current = { data: () => (has.current ? cv.toDataURL('image/png') : null) };
+  }, []); // eslint-disable-line
+  const pt = (e: React.PointerEvent) => { const r = canvas.current!.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
+  function down(e: React.PointerEvent) { drawing.current = true; canvas.current!.setPointerCapture(e.pointerId); const [a, b] = pt(e); const ctx = canvas.current!.getContext('2d')!; ctx.beginPath(); ctx.moveTo(a, b); }
+  function move(e: React.PointerEvent) { if (!drawing.current) return; const [a, b] = pt(e); const ctx = canvas.current!.getContext('2d')!; ctx.lineTo(a, b); ctx.stroke(); if (!has.current) { has.current = true; p.onChange(true); } }
+  function up() { drawing.current = false; }
+  function clear() { const cv = canvas.current!; cv.getContext('2d')!.clearRect(0, 0, cv.width, cv.height); has.current = false; p.onChange(false); }
+  return (
+    <div style={css('height:220px;border-radius:10px;border:2px solid ' + N + ';background:' + W + ';position:relative;touch-action:none')}>
+      <canvas ref={canvas} aria-label={p.label} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        style={css('position:absolute;inset:0;width:100%;height:100%;touch-action:none')} />
+      <div style={css('position:absolute;left:16px;right:16px;bottom:30px;border-top:2px dashed #A3A39D;pointer-events:none')} />
+      <button type="button" className="k-tap k-reset" onClick={clear} style={css('position:absolute;right:12px;top:10px;font-weight:700;font-size:15px;text-decoration:underline;background:transparent;border:0;color:' + N + ';min-height:44px')}>Clear</button>
+    </div>
+  );
+}
+
+export function Sign() {
+  const x = useInspection();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const ours = useRef<PadApi | null>(null);
+  const theirs = useRef<PadApi | null>(null);
+  const [has, setHas] = useState(false);
+  const [hasTheirs, setHasTheirs] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const preview = new URLSearchParams(loc.search).get('preview') === 'draft' || isPreview();
   if (x.check === undefined) return <Loading />;
   if (!x.check) return <Gone />;
   const c = x.check;
   const missing = missingAll(x.st);
-  const pt = (e: React.PointerEvent) => { const r = canvas.current!.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
-  function down(e: React.PointerEvent) { drawing.current = true; canvas.current!.setPointerCapture(e.pointerId); const [a, b] = pt(e); const ctx = canvas.current!.getContext('2d')!; ctx.beginPath(); ctx.moveTo(a, b); }
-  function move(e: React.PointerEvent) { if (!drawing.current) return; const [a, b] = pt(e); const ctx = canvas.current!.getContext('2d')!; ctx.lineTo(a, b); ctx.stroke(); setHas(true); }
-  function up() { drawing.current = false; }
-  function clear() { const cv = canvas.current!; cv.getContext('2d')!.clearRect(0, 0, cv.width, cv.height); setHas(false); }
+  const party = c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer';
+  const Party = party === 'supplier' ? 'Supplier' : 'Customer';
+  const theirName = (c.customerSignedName || '').trim();
+  const head = (t: string) => <div style={css('font-family:' + PT + ';font-weight:800;font-size:18px;margin-top:6px')}>{t}</div>;
   async function send() {
     if (busy) return;
+    const sig = ours.current?.data() || null, sig2 = theirs.current?.data() || null;
+    if (!sig || !sig2 || !theirName) return;
     setBusy(true);
-    const sig = canvas.current!.toDataURL('image/png');
     const now = new Date().toISOString();
-    await x.update((d) => { d.signature = sig; d.signedAt = now; });
+    await x.update((d) => { d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.customerSignedName = theirName; d.customerSignedAt = now; });
     const latest = await db.checks.get(c.id);
     if (latest) await queueSend(latest);
     buzz('long');
     nav('/check/' + c.id + '/sent', { replace: true });
   }
+  const left = !has ? 'Sign in your box to send' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : '';
   return (
     <div style={css(screen)}>
       {topbar('Sign', { sub: fleetTag(c) + ' · ' + dirWord(c.direction), save: x.save, prog: missing.length ? x.pr.pct : 100, progLabel: missing.length ? x.pr.done + ' of ' + x.pr.total + ' steps' : 'All steps done', onBack: () => nav('/check/' + c.id) })}
       {scroll(<>
         {missing.length ? banner('err', missing.length + (missing.length === 1 ? ' thing left' : ' things left') + ' before you can send', missing.slice(0, 3).map((m) => m.text).join('. ') + '.', 'Show me', () => nav('/check/' + c.id + '/review')) : null}
+        {head('You')}
         <div style={css('font-size:17px;line-height:1.45')}>I&rsquo;ve checked this trailer and the record is right.</div>
-        <div style={css('height:220px;border-radius:10px;border:2px solid ' + N + ';background:' + W + ';position:relative;touch-action:none')}>
-          <canvas ref={canvas} aria-label="Sign here with your finger" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-            style={css('position:absolute;inset:0;width:100%;height:100%;touch-action:none')} />
-          <div style={css('position:absolute;left:16px;right:16px;bottom:30px;border-top:2px dashed #A3A39D;pointer-events:none')} />
-          <button type="button" className="k-tap k-reset" onClick={clear} style={css('position:absolute;right:12px;top:10px;font-weight:700;font-size:15px;text-decoration:underline;background:transparent;border:0;color:' + N + ';min-height:44px')}>Clear</button>
-        </div>
+        <SigPad label="Sign here with your finger" api={ours} onChange={setHas} />
         <div style={css('font-size:16px')}><b>{c.userName}</b> &middot; {c.userRole.replace(' staff', '')} &middot; {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {time(new Date())}</div>
+        {head(Party)}
+        <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>Whoever is {c.direction === 'IN' ? 'handing it over' : 'collecting it'}. It may be a driver for {c.customer ? c.customer : 'the ' + party}.</div>
+        <Field id="their-name" label="Name of the person signing" req value={c.customerSignedName || ''}
+          onChange={(v) => x.update((d) => { d.customerSignedName = v; })} />
+        <div style={css('font-size:17px;line-height:1.45')}>I agree this is a true record of the trailer{c.direction === 'IN' ? ' handed over' : ' collected'}{c.customer ? ' for ' + c.customer : ''}.</div>
+        <SigPad label={Party + ' signs here with a finger'} api={theirs} onChange={setHasTheirs} />
       </>)}
       {footer(missing.length
         ? btn(missing.length + (missing.length === 1 ? ' thing left' : ' things left'), 'p', { onClick: () => nav('/check/' + c.id + '/review') })
         : preview ? btn('Send inspection', 'dis', { ic: 'send', title: 'This is a preview of a draft checklist. Nothing is sent.' })
-          : !has ? btn('Sign above to send', 'p', { ic: 'sign', onClick: () => canvas.current?.focus() })
+          : left ? btn(left, 'dis', { ic: 'sign', title: left })
             : btn(busy ? 'Sending' : 'Send inspection', 'ok', { ic: 'send', loading: busy, onClick: send }))}
     </div>
   );

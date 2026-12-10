@@ -87,6 +87,8 @@ export interface Check {
   items: Record<string, ItemAnswer>; tyres: Record<string, Tyre>; readings: Record<string, number | null>;
   readingNotes: Record<string, string>; straps: number | null; seal: string; doorsLock: boolean; cleanliness: string | null;
   signature: string | null; signedAt: string | null; notes: string;
+  /** The customer's (or supplier's) signature and the name typed with it: whoever hands over or collects, who may be a driver for them. */
+  customerSignature?: string | null; customerSignedName?: string; customerSignedAt?: string | null;
   createdAt: string; updatedAt: string; sentAt: string | null; currentStep: string | null; corrections: { at: string; by: string; text: string }[];
   /** When the office last had this unfinished check, so another device can carry it on. */
   syncedAt?: string | null;

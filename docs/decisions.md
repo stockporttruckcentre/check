@@ -72,6 +72,8 @@ pack does not say and something had to be built. Each one can be changed.
 - **Straps can be typed** as well as counted with plus and minus. **Axles are 1 to 4**, from the business; tyres, photos and the PDF plan follow the number.
 - **Plain file names.** From the business: the zip is "STC 145139 - check in.zip" ("(version 2)" after a reopen), with the report, details and head office to do named the same way, and folders Photos, Damage, and Tyres and readings. Photos are named for what they show ("Nearside tyre, axle 2", "Damage 1, Nearside, middle, close-up"). A photo keeps its capture name on the server, where it is the storage path.
 
+- **Two signatures.** From the business: the person doing the check signs, then the customer (the supplier for a newly purchased trailer) types the name of the person signing and signs. Whoever hands it over or collects it may be a driver for someone else, so the name is typed every time, never filled in. Send waits for both. The report adds a Customer signature row (Signed by, For, Signed) in the space under ours, so the rest of the page does not move; the email and details file name who signed for them.
+
 ## Numbers chosen because the pack gives none
 
 - Blur check: Laplacian variance under 25 on the 400px copy. Dark: mean brightness under 40 of 255. Near copy: 8% of a 64 bit difference hash.
