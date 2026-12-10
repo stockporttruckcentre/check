@@ -79,7 +79,7 @@ export function plainPhotoName(c: Check, config: Config, p: { section: string; r
   } else if (p.section === 'R') {
     name = config.readings.find((r) => r.id === p.refId)?.name || 'Reading';
   } else {
-    name = sideWord(shotLabel(config, p.refId) || p.refId || 'Photo');
+    name = sideWord(shotLabel(config, p.refId) || c.extraPhotos?.find((e) => e.id === p.refId)?.name || 'Photo');
   }
   return safe(name + (p.section !== 'D' && p.shot > 1 ? ' ' + p.shot : '')) + '.jpg';
 }

@@ -89,6 +89,8 @@ export interface Check {
   photosLater?: boolean;
   /** The photos still to take, kept when it is sent. */
   photosMissing?: string[];
+  /** Extra photos the person added and named themselves, as many as they like (from the business). */
+  extraPhotos?: { id: string; name: string }[];
   flags: { notYourTrailer?: string; unexpected?: boolean; wrongSite?: string; atSupplier?: string; delivery?: boolean; motExpired?: string; notOnSheet?: boolean; noStcNumber?: boolean; repeat?: string };
   configVersion: number; status: CheckStatus; version: number; parentId: string | null;
   damageAnswer: 'none' | 'yes' | null; pins: DamagePin[]; oldPins: OldPin[]; nextPin: number;

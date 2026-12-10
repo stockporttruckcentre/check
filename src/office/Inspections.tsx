@@ -11,7 +11,7 @@ import { N, N05, R, R7, W, A, MU, SU, BD, BL, PT, MO } from '../kit/tokens';
 import { supabase, plainError } from '../lib/supabase';
 import { useSession, NO_PERMS } from '../lib/session';
 import { configFor, ensureVersion, useConfig } from '../lib/config';
-import { fleetTag, stcLabel, dirWord, readingsFor, strapsApply, tyreKeys, drawingFor, reportName } from '../lib/check';
+import { fleetTag, stcLabel, dirWord, readingsFor, strapsApply, tyreKeys, drawingFor, reportName, shotLabel as shotLabelFor } from '../lib/check';
 import { when, dayMon, time, num } from '../lib/format';
 import type { Check, Config, PhotoMeta } from '../data/types';
 import { buildPdf, downloadFile } from '../lib/output';
@@ -246,7 +246,7 @@ function Record({ row, onChanged, onOpen }: { row: CheckRow; onChanged: () => vo
 
   if (!check || !cfg) return <div style={css('padding:22px')} />;
   const P = photos.filter((p) => p.section === 'P');
-  const shotLabel = (p: PhotoDb) => cfg.shots.find((s) => s.id === p.ref_id)?.label || p.file_name;
+  const shotLabel = (p: PhotoDb) => shotLabelFor(cfg, p.ref_id) || check.extraPhotos?.find((e) => e.id === p.ref_id)?.name || p.file_name;
   const order = (p: PhotoDb) => { const i = cfg.shots.findIndex((s) => s.id === p.ref_id); return i < 0 ? 99 : i; };
   P.sort((a, b) => order(a) - order(b));
   const open = (p: PhotoDb) => () => { const u = urls[p.path]; if (u) window.open(u, '_blank', 'noopener'); };

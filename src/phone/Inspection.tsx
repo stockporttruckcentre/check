@@ -270,6 +270,7 @@ export function Photos() {
   const nav = useNavigate();
   const [cam, setCam] = useState<Shot | null>(null);
   const [view, setView] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
   const [tst, setTst] = useState<{ k: 'ok' | 'err'; t: string; undo?: string } | null>(null);
   const [hashes, setHashes] = useState<Record<string, string>>({});
   useEffect(() => { if (!tst) return; const t = setTimeout(() => setTst(null), tst.undo ? 6000 : 3000); return () => clearTimeout(t); }, [tst]);
@@ -287,6 +288,19 @@ export function Photos() {
   const indexOf = (s: Shot) => all.findIndex((x) => same(x, s));
   const nextMissing = (after?: Shot) => { const i = after ? indexOf(after) : -1; return [...all.slice(i + 1), ...all.slice(0, i + 1)].find((s) => !have(s) && !(after && same(s, after))) || null; };
   const taken = all.filter(have).length;
+  /* From the business: any other photo, named by the person, as many as they like. They don't count towards the photos above. */
+  const extraShot = (e: { id: string; name: string }, i: number): Shot => ({ id: e.id, label: e.name, title: e.name, guide: '', section: 'P', nn: shots.length + i + 1 });
+  const extrasAll = (c.extraPhotos || []).map(extraShot);
+  const extras = extrasAll.filter((s) => have(s));
+  const isExtra = (s: Shot) => extrasAll.some((e) => e.id === s.id);
+  async function addExtra() {
+    const name = (naming || '').trim();
+    if (!name) return;
+    const e = { id: 'extra_' + crypto.randomUUID().slice(0, 8), name };
+    await x.update((d) => { d.extraPhotos = [...(d.extraPhotos || []), e]; });
+    setNaming(null);
+    setCam(extraShot(e, extrasAll.length));
+  }
   /* From the business: newly-purchased stock can have its photos taken later. */
   const later = isNewStock(c);
   const go = (s: StepId | 'review') => nav('/check/' + c.id + '/' + (s === 'review' ? 'review' : STEP_PATH[s]));
@@ -296,11 +310,12 @@ export function Photos() {
     if (!cam) return;
     try { await x.addPhoto(t, cam.section, cam.id, cam.nn, cam.label, 1); }
     catch (e) { setTst({ k: 'err', t: (e as Error).message }); setCam(null); return; }
+    if (isExtra(cam)) { setCam(null); setTst({ k: 'ok', t: 'Photo added' }); return; }
     const n = nextMissing(cam);
     if (n) setCam(n); else { setCam(null); buzz('double'); setTst({ k: 'ok', t: 'Photos done' }); }
   }
   const viewing = view ? x.photos.find((p) => p.id === view) : null;
-  const viewShot = viewing ? all.find((s) => s.id === viewing.refId) : null;
+  const viewShot = viewing ? [...all, ...extrasAll].find((s) => s.id === viewing.refId) : null;
   return (
     <div style={css(screen)}>
       {bar('Photos', c, x.save, x.pr, () => nav('/check/' + c.id))}
@@ -311,14 +326,28 @@ export function Photos() {
         <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
           {shots.map((s) => { const p = have(s); return <div key={s.id}>{p ? <Thumb p={p} label={s.label} st={stateOf(p)} onClick={() => setView(p.id)} /> : <EmptySlot label={s.label} onClick={() => setCam(s)} />}</div>; })}
         </div>
+        <div style={css('font-weight:800;font-size:15px;margin-top:4px')}>Other photos{extras.length ? ' (' + extras.length + ')' : ''}</div>
+        <div style={css('display:grid;grid-template-columns:repeat(3,1fr);gap:8px')}>
+          {extras.map((s) => { const p = have(s)!; return <div key={s.id}><Thumb p={p} label={s.label} st={stateOf(p)} onClick={() => setView(p.id)} /></div>; })}
+          {sent ? null : <button type="button" className="k-tap k-reset" onClick={() => setNaming('')} aria-label="Add a photo"
+            style={css('aspect-ratio:4/3;border-radius:6px;border:2px dashed ' + N + ';display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:' + W + ';color:' + N + ';font-size:13px;font-weight:700;text-align:center;width:100%;padding:0')}>
+            {ic('plus', 26)}Add a photo
+          </button>}
+        </div>
       </>)}
       {tst ? <div style={css('position:fixed;left:16px;right:16px;bottom:110px;z-index:30;max-width:568px;margin:0 auto')}>{toast(tst.k, tst.t)}</div> : null}
       {footer(nextMissing() ? <>{btn('Take photo: ' + nextMissing()!.label, 'p', { ic: 'cam', onClick: () => setCam(nextMissing()) })}{later && !c.photosLater
         ? btn('Take them later', 's', { onClick: async () => { await x.update((d) => { d.photosLater = true; }); const n = nextAfter(x.st, 'photos'); go(n && n.id !== 'sign' ? n.id : missingAll(x.st).length ? 'review' : 'sign'); } })
         : nextButton(x.st, 'photos', go, 's')}</> : nextButton(x.st, 'photos', go))}
-      {cam ? <Camera title={cam.title} n={(indexOf(cam) + 1) + ' OF ' + all.length} guide={cam.guide} frame={cam.frame}
+      {naming !== null ? sheet(<>
+        <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>Add a photo</div>
+        <Field id="extra-name" label="What’s in the photo?" req value={naming} onChange={setNaming} ph="e.g. Spare wheel" />
+        {naming.trim() ? btn('Take the photo', 'p', { ic: 'cam', onClick: addExtra }) : btn('Take the photo', 'dis', { ic: 'cam', title: 'Name the photo first' })}
+        {btn('Cancel', 'g', { h: 56, onClick: () => setNaming(null) })}
+      </>, { onClose: () => setNaming(null), label: 'Add a photo' }) : null}
+      {cam ? <Camera title={cam.title} n={isExtra(cam) ? undefined : (indexOf(cam) + 1) + ' OF ' + all.length} guide={cam.guide} frame={cam.frame}
         review={cam.id === 'nsf' ? 'Is the whole corner in?' : undefined}
-        earlier={x.photos.filter((p) => !p.removedAt && p.section !== 'D' && p.refId !== cam.id && hashes[p.id]).map((p) => ({ label: all.find((s) => s.id === p.refId)?.label || '', hash: hashes[p.id] }))}
+        earlier={x.photos.filter((p) => !p.removedAt && p.section !== 'D' && p.refId !== cam.id && hashes[p.id]).map((p) => ({ label: [...all, ...extrasAll].find((s) => s.id === p.refId)?.label || '', hash: hashes[p.id] }))}
         onUse={used} onClose={() => setCam(null)} /> : null}
       {viewing && viewShot ? <Gallery p={viewing} label={viewShot.label} sent={sent}
         onRetake={() => { setView(null); setCam(viewShot); }}
