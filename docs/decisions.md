@@ -109,3 +109,8 @@ pack does not say and something had to be built. Each one can be changed.
 - It shows nowhere else: not on the check sheet, the email, the details file or the office area. It is only there so the test records can be removed before go live and the live ones kept.
 - The flag is the `is_test` column on `checks` (migration 017), set only through `set_check_test`, which changes nothing else, so a sent check stays as it was sent. It needs signal.
 - Lifting the finger after a hold would tap the sheet's backdrop and close it, so that one tap is ignored.
+
+## Photos from the gallery are allowed (from the business, 10 Dec 2026)
+
+- "Allow photos from the gallery" is on: checklist version 4 (migration 018), the same as version 3 apart from this. The default for a new setup is on too.
+- A gallery photo is still recorded as one (`fromGallery` on the photo). It can be switched off again in the office, under Lists and wording.

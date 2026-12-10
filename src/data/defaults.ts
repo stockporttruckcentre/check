@@ -126,7 +126,7 @@ export const DEFAULT_CONFIG: Config = {
   },
   limits: { lowTread: 3, legalTread: 1, hubJump: 5000, idleMinutes: 10, pinTries: 5, lockMinutes: 15, keepDays: 7 },
   email: { to: ['alexellis@stc-uk.com'], subject: '{direction} · STC {stc} ({c}) · {customer} · {date} · {damage}', footer: 'stc-uk.com' },
-  allowGallery: false,
+  allowGallery: true,
   treadChoices: [4, 5, 6, 8, 10, 12, 14],
   cleanliness: ['Clean', 'Needs a sweep', 'Dirty'],
   quickPhrases: ['Dent', 'Scratch', 'Cut', 'Tear', 'Cracked', 'Holed', 'Missing', 'Old damage', 'Needs repair'],
