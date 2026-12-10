@@ -708,14 +708,15 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   }
   if (owed.length) f.y += GAP - 6;
 
-  /* ---- General checks, in two columns ---- */
+  /* ---- General checks, in three columns (from the business, so the sheet fits one page) ---- */
   let left = await heading(doc, 'General checks', f.y) + 6;
   const items = itemsFor(c, config);
-  const half = Math.ceil(items.length / 2);
-  const ROW = 12, SUBW = (CW - 24) / 2;
+  const COLS = 3, COL_GAP = 16;
+  const half = Math.ceil(items.length / COLS);
+  const ROW = 12, SUBW = (CW - COL_GAP * (COLS - 1)) / COLS;
   items.forEach((it, i) => {
-    const col = i < half ? 0 : 1, r = i < half ? i : i - half;
-    const x = X0 + col * (SUBW + 24), y = left + r * ROW;
+    const col = Math.floor(i / half), r = i % half;
+    const x = X0 + col * (SUBW + COL_GAP), y = left + r * ROW;
     const a = c.items[it.id];
     mark(doc, a, x, y + ROW / 2);
     const word = a === 'ok' ? '' : a ? answerWord(it, a) : 'Not checked';
@@ -786,7 +787,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     const rows: Cell[][] = [
       ...live.map((p) => [
         { t: String(p.number), bold: true, color: R }, { t: p.zone }, { t: p.type || '', bold: true }, { t: p.note || '' },
-        { t: photoRefs(p, opts.photos), mono: true },
+        { t: photoRefs(p, opts.photos) },
       ]),
       ...old.map((o) => [
         { t: o.letter, bold: true, color: OLD }, { t: o.zone }, { t: o.type || '', bold: true }, { t: oldNote(o) }, { t: '', mono: true },
@@ -821,38 +822,60 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
 
   /* ---- Signature: the box, then who, role, site and when along the same row ---- */
   const SIG_W = 130, SIG_H = 40, SIG_PAD = 5;
+  /** The signature box at x, w wide and h tall: its label at the top, the drawn signature fitted under it. */
+  function sigBox(title: string, img: string | null | undefined, x: number, w: number, h: number) {
+    bd(doc);
+    doc.rect(mm(x + 0.5), mm(f.y + 0.5), mm(w - 1), mm(h - 1), 'S');
+    label(doc, title, x + 7, f.y + 1 + SIG_PAD);
+    if (!img) return;
+    try {
+      const prop = doc.getImageProperties(img);
+      const sy = f.y + 1 + SIG_PAD + lh('m', 7) + 2;
+      const bw = w - 14, bh = f.y + h - 4 - sy;
+      const sc = Math.min(bw / prop.width, bh / prop.height);
+      const iw = prop.width * sc, ih = prop.height * sc;
+      doc.addImage(img, 'PNG', mm(x + 7 + (bw - iw) / 2), mm(sy + (bh - ih) / 2), mm(iw), mm(ih));
+    } catch { /* an unreadable signature leaves the box empty, and the cells still name who signed */ }
+  }
   async function sigRow(title: string, img: string | null | undefined, cells: GridCell[]) {
     await ensure(SIG_H);
     /* The cells first, at least the box's height, so the box can match them and every label sits on one line. */
     const rowH = grid(doc, cells, X0 + SIG_W + GAP, f.y, CW - SIG_W - GAP, 3, SIG_PAD, SIG_H, { centre: true }) - f.y;
-    bd(doc);
-    doc.rect(mm(X0 + 0.5), mm(f.y + 0.5), mm(SIG_W - 1), mm(rowH - 1), 'S');
-    label(doc, title, X0 + 7, f.y + 1 + SIG_PAD);
-    if (img) {
-      try {
-        const prop = doc.getImageProperties(img);
-        const sy = f.y + 1 + SIG_PAD + lh('m', 7) + 2;
-        const bw = SIG_W - 14, bh = f.y + rowH - 4 - sy;
-        const sc = Math.min(bw / prop.width, bh / prop.height);
-        const iw = prop.width * sc, ih = prop.height * sc;
-        doc.addImage(img, 'PNG', mm(X0 + 7 + (bw - iw) / 2), mm(sy + (bh - ih) / 2), mm(iw), mm(ih));
-      } catch { /* an unreadable signature leaves the box empty, and the cells still name who signed */ }
-    }
+    sigBox(title, img, X0, SIG_W, rowH);
     f.y += rowH + GAP;
   }
-  await sigRow('STC signature', c.signature, [
-    { label: 'Signed by', value: c.userName },
-    { label: 'Role and site', value: [c.userRole, c.siteName].filter(Boolean).join(', ') },
-    { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
-  ]);
-  /* From the business: the customer (or whoever hands over or collects for them) signs too, under their typed name. */
-  if (c.customerSignature || c.customerSignedName || c.customerNotPresent) {
-    const party = partyLabel(c);
-    await sigRow(party + ' signature', c.customerNotPresent ? null : c.customerSignature, [
-      { label: 'Signed by', value: c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || '' },
-      { label: 'For', value: c.customer || '' },
-      { label: 'Signed', value: c.customerSignedAt ? dateTime(c.customerSignedAt) : '' },
+  /* From the business: the customer (or whoever hands over or collects for them) signs too, under
+     their typed name. Both signatures share one row, half each, so the sheet fits one page: who and
+     when sit beside each box, and the customer's name and our depot are already in the details above. */
+  const party = c.customerSignature || c.customerSignedName || c.customerNotPresent;
+  if (!party) {
+    await sigRow('STC signature', c.signature, [
+      { label: 'Signed by', value: c.userName },
+      { label: 'Role and site', value: [c.userRole, c.siteName].filter(Boolean).join(', ') },
+      { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
     ]);
+  } else {
+    const HALF = (CW - GAP) / 2, BOX = 112, CELL = HALF - BOX - 6;
+    const ours: GridCell[] = [{ label: 'Signed by', value: [c.userName, [c.userRole, c.siteName].filter(Boolean).join(', '), c.signedAt ? dateTime(c.signedAt) : ''].filter(Boolean).join('\n') }];
+    const theirs: GridCell[] = [{ label: 'Signed by', value: [c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || '', c.customerSignedAt ? dateTime(c.customerSignedAt) : ''].filter(Boolean).join('\n') }];
+    await ensure(SIG_H + 10);
+    /* Measure both the way grid does, then draw both at the taller height so the row lines up. */
+    const hOf = (cells: GridCell[]) => {
+      font(doc, 'b', true, 9, N);
+      const n = (doc.splitTextToSize(cells[0].value || ' ', mm(CELL - 12)) as string[]).length;
+      return Math.max(SIG_H, 1 + SIG_PAD + lh('m', 7) + n * lh('b', 9) + SIG_PAD + 1);
+    };
+    const rowH = Math.max(hOf(ours), hOf(theirs));
+    let x = X0;
+    for (const [title, img, cells] of [
+      ['STC signature', c.signature, ours],
+      [partyLabel(c) + ' signature', c.customerNotPresent ? null : c.customerSignature, theirs],
+    ] as [string, string | null | undefined, GridCell[]][]) {
+      sigBox(title, img, x, BOX, rowH);
+      grid(doc, cells, x + BOX + 6, f.y, CELL, 1, SIG_PAD, rowH, { centre: true });
+      x += HALF + GAP;
+    }
+    f.y += rowH + GAP;
   }
 
   /* ---- A sale going out: the release note, on its own page (from the business) ---- */
