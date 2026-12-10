@@ -81,6 +81,8 @@ export interface Check {
   inReason?: 'return' | 'new' | null;
   /** Check in only: the customer (or supplier) brought it, so nobody of ours collected it. */
   droppedOff?: boolean;
+  /** Whose vehicle collected or delivered it: the customer's (the supplier's for newly-purchased stock) or ours. The reg is that vehicle's. */
+  regBy?: 'party' | 'stc' | null;
   flags: { notYourTrailer?: string; unexpected?: boolean; wrongSite?: string; atSupplier?: string; delivery?: boolean; motExpired?: string; notOnSheet?: boolean; noStcNumber?: boolean; repeat?: string };
   configVersion: number; status: CheckStatus; version: number; parentId: string | null;
   damageAnswer: 'none' | 'yes' | null; pins: DamagePin[]; oldPins: OldPin[]; nextPin: number;
@@ -91,6 +93,11 @@ export interface Check {
   customerSignature?: string | null; customerSignedName?: string; customerSignedAt?: string | null;
   /** Nobody was there to sign for the customer, for example a trailer left in the yard overnight. */
   customerNotPresent?: boolean;
+  /** Trailer sales or rental, picked straight after check in or check out (from the business). A sale going out also gets a release note, signed separately. */
+  line?: 'sales' | 'rental' | null;
+  releaseSignature?: string | null;
+  /** Steps the person has opened. A step whose only gaps are ones that never stop a send counts as done once it has been seen. */
+  seen?: StepId[];
   createdAt: string; updatedAt: string; sentAt: string | null; currentStep: string | null; corrections: { at: string; by: string; text: string }[];
   /** When the office last had this unfinished check, so another device can carry it on. */
   syncedAt?: string | null;

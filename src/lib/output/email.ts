@@ -5,7 +5,7 @@
 
    The body is the rows of the email card in source/08 S_output, as plain text. */
 import type { Check, Config } from '../../data/types';
-import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord } from '../check';
+import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord, lineName, lineText } from '../check';
 import { dayMonYear } from '../format';
 import { time } from '../format';
 import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo, inReasonText, partyLabel, regText } from './text';
@@ -29,9 +29,10 @@ function damageLine(c: Check): string {
 export function emailRows(c: Check, config: Config): [string, string][] {
   const rows: [string, string][] = [
     ['Asset', assetLine(c, config)],
-    ['Check in', inReasonText(c)],
+    ['Sales or rental', c.line ? lineName(c.line) + ', ' + lineText(c.direction, c.line).toLowerCase() : ''],
+    ['Check in', c.line ? '' : inReasonText(c)],
     [partyLabel(c), customerLine(c)],
-    ['Collected by', regText(c)],
+    [c.direction === 'IN' ? 'Delivering vehicle' : 'Collecting vehicle', regText(c)],
     ['Rate', c.direction === 'IN' ? '' : rateLong(c)],
     ['Checked by', [c.userName, c.siteName, time(when(c))].filter(Boolean).join(', ')],
     ['Signed for ' + partyLabel(c).toLowerCase() + ' by', c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || ''],

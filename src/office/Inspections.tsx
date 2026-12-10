@@ -208,7 +208,15 @@ function Record({ row, onChanged, onOpen }: { row: CheckRow; onChanged: () => vo
   async function pdf() {
     if (!check || !cfg) return;
     setPdfBusy(true);
-    try { const b = await buildPdf(check, cfg, { photos: photos.map(toMeta), recordVersion: check.version }); downloadFile(b, reportName(check)); }
+    try {
+      const paths = new Map(photos.map((p) => [p.id, p.path]));
+      const getBlob = async (m: PhotoMeta) => {
+        const d = await supabase.storage.from('checks').download(paths.get(m.id) || '');
+        if (d.error || !d.data) throw d.error || new Error('A photo couldn’t be read');
+        return d.data;
+      };
+      const b = await buildPdf(check, cfg, { photos: photos.map(toMeta), recordVersion: check.version, getBlob }); downloadFile(b, reportName(check));
+    }
     catch (e) { say('err', plainError(e)); }
     setPdfBusy(false);
   }

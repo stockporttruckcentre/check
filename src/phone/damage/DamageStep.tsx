@@ -144,7 +144,7 @@ export default function DamageStep() {
   live.forEach((p) => {
     if (!p.type) left.push({ t: 'Damage ' + p.number + ': what kind', pin: p });
     if (!photoFor(photos, 'D', p.id, 1)) left.push({ t: 'Damage ' + p.number + ': close-up', pin: p });
-    if (!photoFor(photos, 'D', p.id, 2)) left.push({ t: 'Damage ' + p.number + ': wide shot', pin: p });
+    /* From the business: the close-up is required, the wide shot is not. */
   });
   if (c.direction === 'IN') c.oldPins.filter((o) => !o.verdict).forEach((o) => left.push({ t: 'Damage ' + o.letter + ': still there or repaired', old: o }));
   const mainTxt = left.length ? left[0].t : live.length ? 'Save ' + plural(live.length, 'mark', 'marks') : 'Done';
@@ -356,7 +356,7 @@ export default function DamageStep() {
         <div style={css('font-weight:800;font-size:14px;margin-top:2px')}>Photos</div>
         <div style={css('display:flex;gap:8px')}>
           <Slot t="Close-up" photoId={s1?.id} req onClick={tapSlot(1, s1)} label={s1 ? 'Close-up, see it' : 'Take the close-up'} />
-          <Slot t="Wide shot" photoId={s2?.id} req onClick={tapSlot(2, s2)} label={s2 ? 'Wide shot, see it' : 'Take the wide shot'} />
+          <Slot t="Wide shot" photoId={s2?.id} req={false} onClick={tapSlot(2, s2)} label={s2 ? 'Wide shot, see it' : 'Take the wide shot'} />
           <Slot t="+ More" req={false} onClick={() => openCamera(p, nextShot(p.id))} label="Take another photo" />
         </div>
         <div style={css('display:flex;gap:8px;align-items:center')}>

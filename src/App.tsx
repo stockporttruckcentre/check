@@ -13,7 +13,7 @@ import { steps as stepList, percent, fleetTag, dirWord } from './lib/check';
 import { time } from './lib/format';
 import SignIn from './phone/SignIn';
 import { Home, Unfinished, History, Me, TextSize, Storage, SentRecord, applyTextSize, screen } from './phone/Places';
-import { ChooseDirection, FindTrailer } from './phone/NewCheck';
+import { ChooseDirection, FindTrailer, ChooseLine } from './phone/NewCheck';
 import { Hub, Customer, Photos, Items, Tyres, Readings, Seals, Review, Sign, Sent } from './phone/Inspection';
 import DamageStep from './phone/damage/DamageStep';
 import type { Check } from './data/types';
@@ -144,7 +144,8 @@ function Shell() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/new" element={<ChooseDirection />} />
-        <Route path="/new/:dir" element={<FindTrailer />} />
+        <Route path="/new/:dir" element={<ChooseLine />} />
+        <Route path="/new/:dir/:line" element={<FindTrailer />} />
         <Route path="/check/:id" element={<Hub />} />
         <Route path="/check/:id/trailer" element={<Customer />} />
         <Route path="/check/:id/photos" element={<Photos />} />

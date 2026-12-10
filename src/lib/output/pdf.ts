@@ -11,7 +11,7 @@ import type { Check, Config, PhotoMeta } from '../../data/types';
 import type { View, Drawing } from '../../kit/drawings';
 import { assetSVGString, VIEWS } from '../../kit/drawings';
 import { N, N1, R, PA, SU, W, G, A } from '../../kit/tokens';
-import { dirWord, stcLabel, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys } from '../check';
+import { dirWord, stcLabel, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys, isSaleOut, SALES_SHOTS, photoFor } from '../check';
 import { num, dayMonYear } from '../format';
 import {
   VIEW_ORDER, when, dateTime, typeLine, rateShort, assetShort, accountOrder, livePins, photoRefs, oldNote,
@@ -201,7 +201,7 @@ function logo(): Promise<string | null> {
 }
 const LOGO_H = 34, LOGO_W = LOGO_H * 330 / 200;
 
-async function header(doc: jsPDF, c: Check) {
+async function header(doc: jsPDF, c: Check, title?: string) {
   doc.setFillColor(N);
   doc.rect(0, 0, mm(520), mm(HEAD_H), 'F');
   const img = await logo();
@@ -210,7 +210,7 @@ async function header(doc: jsPDF, c: Check) {
   /* The company as the paper sheet names it, STC in white and the rest in STC red, from the business. */
   await panton(doc, [{ t: 'STC ', color: W }, { t: 'SALES & LEASING', color: R }], x, 15, 13);
   /* The stock number heads the report and stands out; "CHECK OUT" sits back in a light grey. */
-  await panton(doc, [{ t: dirWord(c.direction).toUpperCase() + ' · ', color: N1 }, { t: stcLabel(c.stcNo), color: W }], X0 + CW, 15, 13, 'right');
+  await panton(doc, [{ t: (title || dirWord(c.direction)).toUpperCase() + ' · ', color: N1 }, { t: stcLabel(c.stcNo), color: W }], X0 + CW, 15, 13, 'right');
   bd(doc);
 }
 
@@ -570,6 +570,76 @@ async function tyreBand(doc: jsPDF, c: Check, config: Config, y: number): Promis
   return top + Wd + 14;
 }
 
+/* ---------------- The release note (from the business) ----------------
+   A sale going out: the customer's final confirmation, on its own page after the check out sheet. The four photos,
+   who it went to, and a second customer signature, separate from the one on the condition. */
+type SigRow = (title: string, img: string | null | undefined, cells: GridCell[]) => Promise<void>;
+type Heading = (doc: jsPDF, text: string, y: number) => Promise<number>;
+const blobUrl = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+
+async function releaseNote(f: Flow, c: Check, config: Config, opts: PdfOptions, sigRow: SigRow, head: Heading) {
+  const doc = f.doc;
+  doc.addPage('a4', 'portrait');
+  doc.setGState(new GState({ 'stroke-opacity': 1 }));
+  await header(doc, c, 'Release note');
+  f.y = TOP;
+  f.y = await head(doc, 'Release note', f.y) + 6;
+  font(doc, 'b', false, 9, N);
+  const intro = doc.splitTextToSize('STC Sales & Leasing releases this trailer to the customer named below. Page 1, the check out sheet, records its condition when it left us.', mm(CW)) as string[];
+  intro.forEach((t, i) => doc.text(t, mm(X0), mm(base(f.y + i * lh('b', 9), lh('b', 9), 9))));
+  f.y += intro.length * lh('b', 9) + GAP;
+  f.y = grid(doc, [
+    { label: 'Date', value: dateTime(when(c)) },
+    { label: 'Customer', value: c.customer },
+    { label: 'Account / Order', value: accountOrder(c) },
+    { label: c.direction === 'IN' ? 'Delivering vehicle' : 'Collecting vehicle', value: regText(c) },
+    { label: 'Asset', value: assetShort(c) },
+    { label: 'Type', value: typeLine(c, config) },
+    { label: 'Depot', value: c.siteName },
+    { label: 'Released by', value: c.userName },
+  ], X0, f.y, CW, 4, 3, 0, { semi: true }) + 6;
+
+  /* The four photos, two by two, each fitted in its box. */
+  const PW = (CW - GAP) / 2, PH = 150;
+  const live = (opts.photos || []).filter((p) => !p.removedAt);
+  for (let i = 0; i < SALES_SHOTS.length; i++) {
+    const sh = SALES_SHOTS[i];
+    const x = X0 + (i % 2) * (PW + GAP), y = f.y + Math.floor(i / 2) * (PH + lh('m', 7) + 4 + GAP);
+    label(doc, sh.label, x, y);
+    const by = y + lh('m', 7) + 4;
+    bd(doc);
+    doc.rect(mm(x + 0.5), mm(by + 0.5), mm(PW - 1), mm(PH - 1), 'S');
+    const m = photoFor(live, 'P', sh.id);
+    let placed = false;
+    if (m && opts.getBlob) {
+      try {
+        const url = await blobUrl(await opts.getBlob(m));
+        const prop = doc.getImageProperties(url);
+        const sc = Math.min((PW - 4) / prop.width, (PH - 4) / prop.height);
+        const iw = prop.width * sc, ih = prop.height * sc;
+        doc.addImage(url, 'JPEG', mm(x + (PW - iw) / 2), mm(by + (PH - ih) / 2), mm(iw), mm(ih));
+        placed = true;
+      } catch { /* an unreadable photo leaves the box saying so */ }
+    }
+    if (!placed) {
+      font(doc, 'b', false, 8, SU);
+      doc.text(m ? 'In the zip' : 'Not taken', mm(x + PW / 2), mm(by + PH / 2), { align: 'center' });
+    }
+  }
+  f.y += 2 * (PH + lh('m', 7) + 4 + GAP);
+
+  /* The customer's statement, then their signature. */
+  font(doc, 'b', 'semi', 9, N);
+  const say = doc.splitTextToSize('I take receipt of this trailer from STC Sales & Leasing' + (c.customer ? ' for ' + c.customer : '') + '. I’m happy with the sale from start to finish and agree it is complete.', mm(CW)) as string[];
+  say.forEach((t, i) => doc.text(t, mm(X0), mm(base(f.y + i * lh('b', 9), lh('b', 9), 9))));
+  f.y += say.length * lh('b', 9) + 6;
+  await sigRow('Customer signature', c.customerNotPresent ? null : c.releaseSignature, [
+    { label: 'Signed by', value: c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || '' },
+    { label: 'For', value: c.customer || '' },
+    { label: 'Signed', value: c.customerSignedAt ? dateTime(c.customerSignedAt) : '' },
+  ]);
+}
+
 /* ---------------- The build ---------------- */
 
 export interface PdfOptions {
@@ -577,6 +647,8 @@ export interface PdfOptions {
   /** The check's photos, for the "Photos in zip" column. Without them it lists the
       close-up and wide shot every pin has to have. */
   photos?: PhotoMeta[];
+  /** Reads a photo's file, for the four photos on a sale's release note. Without it those boxes say the photo is in the zip. */
+  getBlob?: (p: PhotoMeta) => Promise<Blob>;
 }
 
 export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}): Promise<Blob> {
@@ -604,7 +676,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     { label: partyLabel(c), value: c.customer },
     /* Coming in, hire details mean nothing: say where it is from and where it arrived instead. */
     c.direction === 'IN' ? { label: 'Check in', value: inReasonText(c) } : { label: 'Account / Order', value: accountOrder(c) },
-    { label: 'Collecting reg', value: regText(c) },
+    { label: c.direction === 'IN' ? 'Delivering vehicle' : 'Collecting vehicle', value: regText(c) },
     { label: 'Asset', value: assetShort(c) },
     { label: 'Type', value: typeLine(c, config) },
     c.direction === 'IN' ? { label: 'Depot', value: c.siteName } : { label: 'Rate', value: rateShort(c) },
@@ -767,14 +839,19 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     ]);
   }
 
+  /* ---- A sale going out: the release note, on its own page (from the business) ---- */
+  const sheetPages = doc.getNumberOfPages();
+  if (isSaleOut(c)) await releaseNote(f, c, config, opts, sigRow, heading);
+
   /* ---- Footers, now the page count is known ---- */
   const pages = doc.getNumberOfPages();
   /* The trailer and what the sheet is, from the business. A reopened check says which version. */
   const v = opts.recordVersion ?? c.version;
-  const right = stcLabel(c.stcNo) + ' · ' + dirWord(c.direction) + ' sheet · ' + dayMonYear(when(c)) + (v > 1 ? ' · version ' + v : '');
+  const tail = ' · ' + dayMonYear(when(c)) + (v > 1 ? ' · version ' + v : '');
+  const right = stcLabel(c.stcNo) + ' · ' + dirWord(c.direction) + ' sheet' + tail;
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
-    footer(doc, 'Page ' + i + ' of ' + pages + (i === 1 && pages > 1 ? ' · Damage continues' : ''), right);
+    footer(doc, 'Page ' + i + ' of ' + pages + (i < sheetPages ? ' · Damage continues' : ''), i > sheetPages ? stcLabel(c.stcNo) + ' · Release note' + tail : right);
   }
   return doc.output('blob');
 }

@@ -23,7 +23,7 @@ export async function buildZip(
 ): Promise<Blob> {
   const zip = new JSZip();
   const live = photos.filter((p) => !p.removedAt);
-  const report = pdf || (await buildPdf(c, config, { photos: live }));
+  const report = pdf || (await buildPdf(c, config, { photos: live, getBlob }));
   zip.file(reportName(c), report, { compression: 'DEFLATE' });
   zip.file(detailsName(c), buildCsv(c, config), { compression: 'DEFLATE' });
   /* The office's to-do list, only when the check raised something for them to do. */

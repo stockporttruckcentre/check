@@ -121,7 +121,7 @@ export default function System() {
           if (d.error || !d.data) throw d.error || new Error('A photo couldn’t be read');
           return d.data;
         };
-        const pdf = await buildPdf(check, cfg, { photos: metas, recordVersion: check.version });
+        const pdf = await buildPdf(check, cfg, { photos: metas, recordVersion: check.version, getBlob });
         const z = await buildZip(check, cfg, metas, getBlob, pdf);
         zip.file(zipName(check) || reportName(check), z);
       }

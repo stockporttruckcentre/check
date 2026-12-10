@@ -16,7 +16,7 @@ export async function outputFiles(
   c: Check, config: Config, photos: PhotoMeta[], getBlob: (p: PhotoMeta) => Promise<Blob>,
 ): Promise<{ pdf: File; zip: File; csv: File }> {
   const live = photos.filter((p) => !p.removedAt);
-  const pdfBlob = await buildPdf(c, config, { photos: live });
+  const pdfBlob = await buildPdf(c, config, { photos: live, getBlob });
   const csvText = buildCsv(c, config);
   const zipBlob = await buildZip(c, config, live, getBlob, pdfBlob);
   return {

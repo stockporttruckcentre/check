@@ -38,7 +38,13 @@ export const inReasonText = (c: Check) => (c.direction !== 'IN' ? '' : c.inReaso
 /** Who it came from or goes to: a newly purchased trailer comes from its supplier. */
 export const partyLabel = (c: Check) => (c.direction === 'IN' && c.inReason === 'new' ? 'Supplier' : 'Customer');
 /** The collecting reg, or that it was dropped off and nobody collected it. */
-export const regText = (c: Check) => (c.direction === 'IN' && c.droppedOff ? (c.inReason === 'new' ? 'Supplier dropped off' : 'Customer dropped off') : c.collectingReg);
+export const regText = (c: Check) => {
+  /* Checks from before the tick boxes: the reg as typed, or that it was dropped off. */
+  if (c.regBy === undefined) return c.direction === 'IN' && c.droppedOff ? (c.inReason === 'new' ? 'Supplier dropped off' : 'Customer dropped off') : c.collectingReg;
+  if (!c.regBy) return '';
+  const who = c.regBy === 'stc' ? 'STC' : c.direction === 'IN' && c.inReason === 'new' ? 'Supplier' : 'Customer';
+  return [who, c.collectingReg.trim()].filter(Boolean).join(', ');
+};
 
 /** "STC 4418 / C10772": the stock number first, from the business. */
 export const assetShort = (c: Check) => stcLabel(c.stcNo) + (c.cNo ? ' / ' + c.cNo : '');

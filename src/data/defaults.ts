@@ -29,15 +29,14 @@ export const DEFAULT_CONFIG: Config = {
     { id: 'sign', name: 'Sign', enabled: true },
   ],
   shots: [
+    /* From the business (checklist version 3, migration 016): no tyre photos. */
     { id: 'front', label: 'Front', guide: '', types: m(ALL) },
-    { id: 'nsf', label: 'NS front', guide: 'Stand at the front left corner. Fit the front and the whole side in.', frame: 'Whole trailer inside the box', types: m(ALL) },
-    { id: 'osf', label: 'OS front', guide: '', types: m(ALL) },
-    { id: 'nsr', label: 'NS rear', guide: '', types: m(ALL) },
-    { id: 'osr', label: 'OS rear', guide: '', types: m(ALL) },
-    { id: 'rear', label: 'Rear doors', guide: '', types: m(ALL) },
-    { id: 'interior', label: 'Interior', guide: '', types: m('yyynnyyynnyy') },
+    { id: 'ns_side', label: 'Nearside', guide: 'Stand back from the nearside. Fit the whole side in.', types: m(ALL) },
+    { id: 'rear', label: 'Rear', guide: '', types: m(ALL) },
+    { id: 'os_side', label: 'Offside', guide: 'Stand back from the offside. Fit the whole side in.', types: m(ALL) },
     { id: 'floor', label: 'Floor', guide: '', types: m('yyyynyyyynyy') },
     { id: 'vtg', label: 'VTG plate', guide: '', types: m(ALL) },
+    { id: 'interior', label: 'Interior', guide: '', types: m('yyynnyyynnyy') },
   ],
   items: [
     ['Manufacturers plate', ALL], ['Ministry plate', ALL], ['Mud wings / flaps', ALL], ['Sideguards', ALL], ['Couplings', ALL],
