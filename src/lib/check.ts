@@ -58,7 +58,9 @@ export function photoFileName(c: Check, section: 'P' | 'D' | 'T' | 'R', nn: numb
 /* From the business: the files people see are named in plain words, "STC 145139 - check in",
    with no codes or underscores. Characters Windows won't take in a file name are dropped. */
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-const plainBase = (c: Check) => safe(stcLabel(c.stcNo)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '');
+/** What a check is named by: the STC number, or the C number while it hasn't got one. */
+export const trailerTag = (c: Pick<Check, 'stcNo' | 'cNo' | 'flags'>) => (noStc(c) && c.cNo ? c.cNo : stcLabel(c.stcNo));
+const plainBase = (c: Check) => safe(trailerTag(c)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '');
 export const reportName = (c: Check) => plainBase(c) + (isSaleOut(c) ? ' report and release note.pdf' : ' report.pdf');
 export const detailsName = (c: Check) => plainBase(c) + ' details.csv';
 export const todoName = (c: Check) => plainBase(c) + ' head office to do.txt';
@@ -107,6 +109,15 @@ export const SALES_SHOTS: { id: string; label: string }[] = [
   { id: 'front', label: 'Front' }, { id: 'ns_side', label: 'Nearside' }, { id: 'os_side', label: 'Offside' }, { id: 'rear', label: 'Rear' },
 ];
 export const isSales = (c: Pick<Check, 'line'>) => c.line === 'sales';
+/** Checking in newly-purchased stock: a new record, found by C number and chassis, with no STC number yet. */
+export const isNewStock = (c: Pick<Check, 'line' | 'direction'>) => c.line === 'sales' && c.direction === 'IN';
+/** The trailer has no STC fleet number yet, so head office has to give it one. */
+export const noStc = (c: Pick<Check, 'stcNo' | 'flags'>) => /^NOSTC-/.test(c.stcNo) || !!c.flags?.noStcNumber;
+/** Photos to be taken later, and still missing. */
+export function photosOwed(c: Check, config: Config, photos: PhotoMeta[]): string[] {
+  if (!c.photosLater) return [];
+  return shotsFor(c, config).filter((s) => !photoFor(photos, s.section, s.id)).map((s) => s.label);
+}
 /** Sold and heading to the customer: the check out sheet comes with a release note. */
 export const isSaleOut = (c: Pick<Check, 'line' | 'direction'>) => c.line === 'sales' && c.direction === 'OUT';
 export function shotLabel(config: Config, id: string | null): string {
@@ -252,8 +263,9 @@ export function missingText(st: StepStatus[], config: Config) {
 /* ---------------- The email subject (README, Email and PDF) ---------------- */
 export function subjectFor(c: Check, config: Config) {
   const nd = c.pins.filter((p) => !p.removedAt && p.status === 'new').length;
+  /* New stock has no STC number yet, so the subject says it is needed. */
   return fill(config.email.subject, {
-    direction: dirWord(c.direction), stc: c.stcNo, c: c.cNo || '', customer: c.customer || 'No customer',
+    direction: dirWord(c.direction), stc: noStc(c) ? 'number needed' : c.stcNo, c: c.cNo || '', customer: c.customer || (isNewStock(c) ? 'No supplier' : 'No customer'),
     date: new Date(c.signedAt || c.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
     damage: nd ? nd + ' new damage' : 'no new damage',
   }).replace(' ()', '');

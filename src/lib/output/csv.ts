@@ -2,8 +2,8 @@
    spreadsheet" (source/08 S_output, Rules). One header row, one data row, RFC 4180:
    CRLF line ends, every field quoted when it holds a comma, a quote or a line break. */
 import type { Check, Config } from '../../data/types';
-import { stcLabel, typeName, dirWord, lineName, VIEW_NAMES, itemsFor, readingsFor, strapsApply, tyreKeys, subjectFor } from '../check';
-import { when, dateTime, pounds, livePins, typeCell, oldNote, tyreName, answerWord, newPins, inReasonText, regText } from './text';
+import { stcLabel, typeName, dirWord, lineName, noStc, VIEW_NAMES, itemsFor, readingsFor, strapsApply, tyreKeys, subjectFor } from '../check';
+import { when, dateTime, pounds, livePins, typeCell, oldNote, tyreName, answerWord, newPins, inReasonText, regText, chassisOf } from './text';
 
 export function csvField(v: unknown): string {
   const s = v == null ? '' : String(v);
@@ -17,14 +17,16 @@ const at = (d: string | null | undefined) => (d ? dateTime(d) : '');
 export function csvColumns(c: Check, config: Config): [string, unknown][] {
   const cols: [string, unknown][] = [
     ['Check', dirWord(c.direction)],
-    ['STC No', stcLabel(c.stcNo)],
+    ['STC No', noStc(c) ? 'None yet, needed' : stcLabel(c.stcNo)],
     ['C No', c.cNo || ''],
+    ['Chassis No', chassisOf(c)],
     ['On stock sheet', yes(c.onStockSheet)],
     ['Type', typeName(c.trailerType, config)],
     ['Axles', c.axles ?? ''],
     ['Tail lift fitted', yes(c.tailLift)],
     ['Rear doors fitted', yes(c.rearDoors)],
     ['Sales or rental', c.line ? lineName(c.line) : ''],
+    ['Photos to take later', c.photosLater ? (c.photosMissing || []).join('; ') || 'Yes' : ''],
     ['Check in reason', inReasonText(c)],
     ['Customer or supplier', c.customer],
     ['Account', c.accountNo],

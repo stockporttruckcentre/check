@@ -5,15 +5,16 @@
 
    The body is the rows of the email card in source/08 S_output, as plain text. */
 import type { Check, Config } from '../../data/types';
-import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord, lineName, lineText } from '../check';
+import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord, lineName, lineText, noStc, trailerTag } from '../check';
 import { dayMonYear } from '../format';
 import { time } from '../format';
-import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo, inReasonText, partyLabel, regText } from './text';
+import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo, inReasonText, partyLabel, regText, chassisOf } from './text';
 
 /** "C10772 · STC 4418 · 2018 Cartwright curtainsider" */
 function assetLine(c: Check, config: Config): string {
   const t = c.trailer;
   const what = [t?.year, t?.make, typeName(c.trailerType, config).toLowerCase()].filter((x) => x && String(x).trim()).join(' ');
+  if (noStc(c)) return ['No STC number yet, one is needed', c.cNo, chassisOf(c) ? 'chassis ' + chassisOf(c) : '', what].filter(Boolean).join(' · ');
   return [c.cNo, stcLabel(c.stcNo), what].filter(Boolean).join(' · ');
 }
 /** "Borgas Haulage · Account BOR001 · Order 4471" */
@@ -36,6 +37,7 @@ export function emailRows(c: Check, config: Config): [string, string][] {
     ['Rate', c.direction === 'IN' ? '' : rateLong(c)],
     ['Checked by', [c.userName, c.siteName, time(when(c))].filter(Boolean).join(', ')],
     ['Signed for ' + partyLabel(c).toLowerCase() + ' by', c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || ''],
+    ['Photos', c.photosLater ? 'Not taken at check in, still needed' + (c.photosMissing?.length ? ': ' + c.photosMissing.join(', ') : '') : ''],
     ['New damage', damageLine(c)],
     ['Tyres', tyreSummary(c, config)],
   ];
@@ -56,7 +58,7 @@ export function emailBody(c: Check, config: Config): string {
 export function officeTodoText(c: Check): string | null {
   const todo = officeTodo(c);
   if (!todo.length) return null;
-  const head = 'Head office to do\r\n' + stcLabel(c.stcNo) + ' \u00b7 ' + dirWord(c.direction) + ' \u00b7 ' + dayMonYear(when(c)) + (c.ref ? ' \u00b7 ' + c.ref : '') + '\r\n\r\n';
+  const head = 'Head office to do\r\n' + trailerTag(c) + ' \u00b7 ' + dirWord(c.direction) + ' \u00b7 ' + dayMonYear(when(c)) + (c.ref ? ' \u00b7 ' + c.ref : '') + '\r\n\r\n';
   return head + todo.map((t, i) => (i + 1) + '. ' + t).join('\r\n') + '\r\n';
 }
 

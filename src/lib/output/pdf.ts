@@ -10,8 +10,8 @@ import { jsPDF, GState } from 'jspdf';
 import type { Check, Config, PhotoMeta } from '../../data/types';
 import type { View, Drawing } from '../../kit/drawings';
 import { assetSVGString, VIEWS } from '../../kit/drawings';
-import { N, N1, R, PA, SU, W, G, A } from '../../kit/tokens';
-import { dirWord, stcLabel, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys, isSaleOut, SALES_SHOTS, photoFor } from '../check';
+import { N, N1, R, PA, SU, W, G, A, A1 } from '../../kit/tokens';
+import { dirWord, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys, isSaleOut, SALES_SHOTS, photoFor, noStc, trailerTag } from '../check';
 import { num, dayMonYear } from '../format';
 import {
   VIEW_ORDER, when, dateTime, typeLine, rateShort, assetShort, accountOrder, livePins, photoRefs, oldNote,
@@ -210,7 +210,7 @@ async function header(doc: jsPDF, c: Check, title?: string) {
   /* The company as the paper sheet names it, STC in white and the rest in STC red, from the business. */
   await panton(doc, [{ t: 'STC ', color: W }, { t: 'SALES & LEASING', color: R }], x, 15, 13);
   /* The stock number heads the report and stands out; "CHECK OUT" sits back in a light grey. */
-  await panton(doc, [{ t: (title || dirWord(c.direction)).toUpperCase() + ' · ', color: N1 }, { t: stcLabel(c.stcNo), color: W }], X0 + CW, 15, 13, 'right');
+  await panton(doc, [{ t: (title || dirWord(c.direction)).toUpperCase() + ' · ', color: N1 }, { t: trailerTag(c), color: W }], X0 + CW, 15, 13, 'right');
   bd(doc);
 }
 
@@ -654,7 +654,7 @@ export interface PdfOptions {
 export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}): Promise<Blob> {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
   await useInter(doc);
-  doc.setProperties({ title: dirWord(c.direction) + ' · ' + stcLabel(c.stcNo) + (c.customer ? ' · ' + c.customer : '') });
+  doc.setProperties({ title: dirWord(c.direction) + ' · ' + trailerTag(c) + (c.customer ? ' · ' + c.customer : '') });
   const f: Flow = {
     doc, c, y: TOP,
     newPage: async () => {
@@ -691,6 +691,22 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   reads.push({ label: 'Doors lock', value: c.doorsLock ? 'Yes' : 'No' });
   reads.push({ label: 'Cleanliness', value: c.cleanliness || '' });
   f.y = grid(doc, reads, X0, f.y, CW, Math.min(5, reads.length), 3, 0, { semi: true, fit: true }) + GAP;
+
+  /* ---- Still needed, from the business: newly-purchased stock has no STC number yet, and its photos may come later ---- */
+  const owed: string[] = [];
+  if (noStc(c)) owed.push('STC number needed. This trailer hasn’t got one yet: head office to give it one.');
+  if (c.photosLater) owed.push('Photos needed. They weren’t taken at check in' + (c.photosMissing?.length ? ': ' + c.photosMissing.join(', ') : '') + '.');
+  for (const t of owed) {
+    font(doc, 'b', true, 9, N);
+    const lines = doc.splitTextToSize(t, mm(CW - 24)) as string[];
+    const h = 8 + lines.length * lh('b', 9) + 8;
+    doc.setFillColor(A1); doc.rect(mm(X0), mm(f.y), mm(CW), mm(h), 'F');
+    doc.setFillColor(A); doc.rect(mm(X0), mm(f.y), mm(4), mm(h), 'F');
+    font(doc, 'b', true, 9, N);
+    lines.forEach((l, i) => doc.text(l, mm(X0 + 14), mm(base(f.y + 8 + i * lh('b', 9), lh('b', 9), 9))));
+    f.y += h + 6;
+  }
+  if (owed.length) f.y += GAP - 6;
 
   /* ---- General checks, in two columns ---- */
   let left = await heading(doc, 'General checks', f.y) + 6;
@@ -848,10 +864,10 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   /* The trailer and what the sheet is, from the business. A reopened check says which version. */
   const v = opts.recordVersion ?? c.version;
   const tail = ' · ' + dayMonYear(when(c)) + (v > 1 ? ' · version ' + v : '');
-  const right = stcLabel(c.stcNo) + ' · ' + dirWord(c.direction) + ' sheet' + tail;
+  const right = trailerTag(c) + ' · ' + dirWord(c.direction) + ' sheet' + tail;
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
-    footer(doc, 'Page ' + i + ' of ' + pages + (i < sheetPages ? ' · Damage continues' : ''), i > sheetPages ? stcLabel(c.stcNo) + ' · Release note' + tail : right);
+    footer(doc, 'Page ' + i + ' of ' + pages + (i < sheetPages ? ' · Damage continues' : ''), i > sheetPages ? trailerTag(c) + ' · Release note' + tail : right);
   }
   return doc.output('blob');
 }
