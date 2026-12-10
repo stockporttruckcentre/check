@@ -70,7 +70,7 @@ export function csvColumns(c: Check, config: Config): [string, unknown][] {
     ['No STC number', c.flags.noStcNumber ? 'Yes' : ''],
     ['Same as last check', c.flags.repeat || ''],
     ['Signed at', at(c.signedAt)],
-    ['Customer or supplier signed by', c.customerSignedName || ''],
+    ['Customer or supplier signed by', c.customerNotPresent ? 'Nobody here to sign' : c.customerSignedName || ''],
     ['Customer or supplier signed at', at(c.customerSignedAt || null)],
     ['Sent at', at(c.sentAt)],
     ['Damage marks by view', (['ns', 'os', 'front', 'rear', 'roof'] as const).map((v) => VIEW_NAMES[v] + ' ' + livePins(c).filter((p) => p.view === v).length).join('; ')],
