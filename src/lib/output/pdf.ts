@@ -752,7 +752,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     }
     f.y += rowH + GAP;
   }
-  await sigRow('Signature', c.signature, [
+  await sigRow('STC signature', c.signature, [
     { label: 'Signed by', value: c.userName },
     { label: 'Role and site', value: [c.userRole, c.siteName].filter(Boolean).join(', ') },
     { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
