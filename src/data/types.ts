@@ -54,6 +54,8 @@ export interface Trailer {
   customer: string | null; tab: string | null; sold: boolean; on_sales_order: boolean;
   hire_customer: string | null; hire_rate: number | null; on_hire: boolean; hire_salesman: string | null;
   keys: string[]; updated_at?: string; supplier?: string | null;
+  /** On the Sold List: the Dispatch Date, or the Order Date if it hasn't one. */
+  sold_date?: string | null;
   /** On the stock sheet without an STC number yet, as new builds are. stc_no is then NOSTC- and its chassis or C number. */
   no_stc?: boolean;
 }
@@ -92,6 +94,9 @@ export interface Check {
   /** Extra photos the person added and named themselves, as many as they like (from the business). */
   extraPhotos?: { id: string; name: string }[];
   flags: { notYourTrailer?: string; unexpected?: boolean; wrongSite?: string; atSupplier?: string; delivery?: boolean; motExpired?: string; notOnSheet?: boolean; noStcNumber?: boolean; repeat?: string };
+  /** From the business: a trailer we sold, bought back. Its STC number then, who it went to and when,
+      and whether that number is kept, or a new one is given (typed in if known). */
+  rebought?: { oldStc: string; soldTo: string; soldOn: string | null; keep: boolean; newStc: string | null } | null;
   configVersion: number; status: CheckStatus; version: number; parentId: string | null;
   damageAnswer: 'none' | 'yes' | null; pins: DamagePin[]; oldPins: OldPin[]; nextPin: number;
   items: Record<string, ItemAnswer>; tyres: Record<string, Tyre>; readings: Record<string, number | null>;

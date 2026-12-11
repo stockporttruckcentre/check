@@ -133,7 +133,14 @@ export function officeTodo(c: Check): string[] {
   const todo: string[] = [];
   const ids = [c.cNo ? 'C number ' + c.cNo : '', chassisOf(c) ? 'chassis ' + chassisOf(c) : ''].filter(Boolean).join(', ');
   /* From the business: newly-purchased stock has no STC number yet, and may not be on the stock sheet. */
-  if (isNewStock(c) && f.notOnSheet) todo.push('Add the new trailer (' + (ids || stc) + ') to the stock sheet and give it an STC number. It was bought' + (c.customer ? ' from ' + c.customer : '') + ' and checked in at ' + site + '.');
+  const r = c.rebought;
+  if (r) {
+    /* From the business: bought back. The old STC number is kept, or a new one is given. */
+    const sold = 'It was sold' + (r.soldTo ? ' to ' + r.soldTo : '') + (r.soldOn ? ' on ' + dayMonYear(r.soldOn) : '') + ' and has been bought back.';
+    if (r.keep) todo.push('Move ' + stcLabel(r.oldStc) + ' back into stock on the stock sheet, keeping the same STC number. ' + sold);
+    else if (r.newStc) todo.push('Add this trailer (' + (ids || stc) + ') to the stock sheet as ' + stcLabel(r.newStc) + '. ' + sold.replace('It was sold', 'It was ' + stcLabel(r.oldStc) + ', sold') + ' ' + stcLabel(r.oldStc) + ' isn\u2019t being used again.');
+    else todo.push('Give this trailer (' + (ids || stc) + ') a new STC number and add it to the stock sheet. ' + sold.replace('It was sold', 'It was ' + stcLabel(r.oldStc) + ', sold') + ' ' + stcLabel(r.oldStc) + ' isn\u2019t being used again.');
+  } else if (isNewStock(c) && f.notOnSheet) todo.push('Add the new trailer (' + (ids || stc) + ') to the stock sheet and give it an STC number. It was bought' + (c.customer ? ' from ' + c.customer : '') + ' and checked in at ' + site + '.');
   else {
     if (f.notOnSheet) todo.push('Add ' + stc + ' to the stock sheet. It was checked ' + (out ? 'out' : 'in') + ' at ' + site + ' but isn\u2019t on it.');
     if (noStc(c)) todo.push('Give ' + (ids || stc) + ' an STC number on the stock sheet.');

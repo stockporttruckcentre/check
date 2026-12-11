@@ -5,7 +5,7 @@
 
    The body is the rows of the email card in source/08 S_output, as plain text. */
 import type { Check, Config } from '../../data/types';
-import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord, lineName, lineText, noStc, trailerTag } from '../check';
+import { stcLabel, typeName, subjectFor, reportName, zipName, dirWord, lineName, lineText, noStc, trailerTag, reboughtNote } from '../check';
 import { dayMonYear } from '../format';
 import { time } from '../format';
 import { when, rateLong, newPins, damageByView, tyreSummary, officeTodo, inReasonText, partyLabel, regText, chassisOf } from './text';
@@ -31,6 +31,7 @@ export function emailRows(c: Check, config: Config): [string, string][] {
   const rows: [string, string][] = [
     ['Asset', assetLine(c, config)],
     ['Sales or rental', c.line ? lineName(c.line) + ', ' + lineText(c.direction, c.line).toLowerCase() : ''],
+    ['Bought back', reboughtNote(c).replace(/^STC number needed\. /, '').replace(/^Bought back\. /, '')],
     ['Check in', c.line ? '' : inReasonText(c)],
     [partyLabel(c), customerLine(c)],
     [c.direction === 'IN' ? 'Delivering vehicle' : 'Collecting vehicle', regText(c)],

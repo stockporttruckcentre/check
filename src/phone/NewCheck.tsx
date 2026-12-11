@@ -1,7 +1,7 @@
 /* Starting a check: source/04 s1 (out or in), source/06 S_stock A to D (which trailer,
    two matches, not your trailer, what the stock sheet flags), source/05 S_states dup
    (duplicate stopped) and S_edge e2 (trailer not found). */
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { css } from '../kit/css';
 import { btn, footer, scroll, topbar, banner, sheet, stepRow, fleet, sg, kv, ic, saveInd } from '../kit/kit';
@@ -101,8 +101,8 @@ const typedNo = (q: string) => { const v = q.trim().toUpperCase().replace(/\s+/g
 /** The stock sheet still has the trailer with the supplier: it has never reached us. */
 const atSupplier = (t: Trailer) => !!t.location && /supplier/i.test(t.location);
 
-type Stage = 'find' | 'flags' | 'notmine' | 'dup' | 'notfound' | 'nostc' | 'again';
-type Gate = 'nostc' | 'again' | 'notmine' | 'flags';
+type Stage = 'find' | 'flags' | 'notmine' | 'dup' | 'notfound' | 'nostc' | 'again' | 'soldbefore' | 'newstc';
+type Gate = 'soldbefore' | 'nostc' | 'again' | 'notmine' | 'flags';
 interface Last { at: string; by: string | null; ref: string | null; direction: Direction }
 
 /** The last check that went off for a trailer, from this phone or the office, whichever is newer. */
@@ -155,6 +155,10 @@ function Find() {
   const [chassis, setChassis] = useState('');
   const [cnum, setCnum] = useState('');
   useEffect(() => { if (newStock) setQ(chassis.trim() || cnum.trim()); }, [newStock, chassis, cnum]);
+  /* From the business: a trailer we sold, being bought back. Whether its old STC number is kept, or a new one given. */
+  const rebuy = useRef<Check['rebought']>(null);
+  const [newStc, setNewStc] = useState('');
+  const boughtBack = (t: Trailer | undefined | null) => newStock && !!t?.sold;
   useEffect(() => { kvGet<{ name: string; aliases: string[] }[]>('people').then((p) => setPeople(p || [])); db.trailers.count().then(setCount); }, []);
 
   useEffect(() => {
@@ -217,6 +221,7 @@ function Find() {
   async function confirm(f: Found | null, pass: Gate[] = []) {
     const key = f ? f.t.stc_no : typedNo(q);
     if (!pass.length) {
+      rebuy.current = null; setNewStc('');
       /* Two checks of the same type on one trailer: the second is stopped (source/05 dup). */
       const open = await db.checks.filter((c) => normKey(c.stcNo.replace(/^NOSTC-/, '')) === normKey(key.replace(/^NOSTC-/, '')) && c.status === 'draft' && c.direction === direction).first();
       if (open) { setDup(open); setStage('dup'); return; }
@@ -224,11 +229,14 @@ function Find() {
     const done = await lastDone(key);
     const rep = f ? repName(f.t, direction) : null;
     const gates: Gate[] = [];
+    const back = boughtBack(f?.t);
+    if (back) gates.push('soldbefore');
     if (f?.t.no_stc && !newStock) gates.push('nostc');
     /* From the business: a trailer checked out last time should be checked in next, and the other way round. */
     if (done && done.direction === direction) gates.push('again');
-    if (f && rep && knownRep(rep) && !isMine(rep, me) && config.alerts.notYourTrailer !== false) gates.push('notmine');
-    if (f && flagsFor(f.t).length) gates.push('flags');
+    /* A bought-back trailer's rep and yard on the sheet are from when we last had it: not asked about. */
+    if (f && !back && rep && knownRep(rep) && !isMine(rep, me) && config.alerts.notYourTrailer !== false) gates.push('notmine');
+    if (f && !back && flagsFor(f.t).length) gates.push('flags');
     const next = gates.find((g) => !pass.includes(g));
     setPassed(pass); setLast(done);
     if (next) { setStage(next); return; }
@@ -242,10 +250,14 @@ function Find() {
     const type = typedType || detectType(t, config);
     const last = t ? await db.lastChecks.get(t.stc_no) : undefined;
     const oldPins: OldPin[] = (last?.pins || []).map((p, i) => ({ id: p.id, letter: String.fromCharCode(65 + i), view: p.view as OldPin['view'], x: p.x, y: p.y, zone: p.zone, type: p.type, note: p.note, since: p.since }));
-    const rep = t ? repName(t, direction) : null;
+    const back = boughtBack(t) ? rebuy.current : null;
+    const rep = t && !back ? repName(t, direction) : null;
     const flags: Check['flags'] = {};
     if (t && rep && knownRep(rep) && !isMine(rep, me)) flags.notYourTrailer = fullName(rep);
-    if (t) {
+    if (t && back) {
+      /* Bought back: none of the sheet's flags apply, they're from when we last had it. */
+      if (!back.keep && !back.newStc) flags.noStcNumber = true;
+    } else if (t) {
       const fl = flagsFor(t);
       if (fl.some((x) => x.title.startsWith('MOT'))) flags.motExpired = t.mot_date || t.mot_text || 'expired';
       if (direction === 'OUT' && atSupplier(t)) flags.atSupplier = t.location || '';
@@ -262,15 +274,16 @@ function Find() {
     const rent = line === 'rental';
     const c: Check = {
       id, ref: null, userId: user!.personId, userName: user!.name, userRole: user!.roleName, siteId: depotList.find((d) => d.name === site)?.id || '', siteName: site,
-      direction, stcNo: t ? t.stc_no : newStock ? 'NOSTC-' + normKey(chassis || cnum) : typedNo(q), cNo: t?.c_no || (newStock && cnum.trim() ? cnum.trim().toUpperCase() : null),
+      direction, stcNo: back ? (back.keep ? t!.stc_no : back.newStc || 'NOSTC-' + normKey(t!.chassis_no || t!.c_no || chassis || cnum)) : t ? t.stc_no : newStock ? 'NOSTC-' + normKey(chassis || cnum) : typedNo(q), cNo: t?.c_no || (newStock && cnum.trim() ? cnum.trim().toUpperCase() : null),
       chassisNo: t ? t.chassis_no || null : newStock ? chassis.trim().toUpperCase() || null : null, onStockSheet: !!t, trailer: t, trailerType: type,
       axles: t?.axle_count || null, tailLift: tailLiftFitted(t), rearDoors: rearDoorsFitted(t),
-      customer: (inReason === 'new' ? t?.supplier : rent && hire ? t!.hire_customer : t?.customer) || '',
-      customerSource: inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : rent && hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
+      /* Bought back: most likely from the customer we sold it to. */
+      customer: back ? t!.customer || '' : (inReason === 'new' ? t?.supplier : rent && hire ? t!.hire_customer : t?.customer) || '',
+      customerSource: back ? (t!.customer ? 'stock' : 'typed') : inReason === 'new' ? (t?.supplier ? 'stock' : 'typed') : rent && hire ? 'fleet' : t?.customer ? 'stock' : 'typed',
       collectingReg: '', accountNo: '', orderNo: '',
       /* Hire details are for a trailer going out. Coming in, nothing is filled. */
       ratePerWeek: rent && direction === 'OUT' && hire && t!.hire_rate ? '£' + t!.hire_rate : '', rateSource: rent && direction === 'OUT' && hire && t!.hire_rate ? 'fleet' : 'typed', replacementValue: '',
-      inReason: direction === 'IN' ? inReason : null, droppedOff: false, regBy: null, line, seen: [],
+      inReason: direction === 'IN' ? inReason : null, droppedOff: false, regBy: null, line, seen: [], rebought: back,
       flags, configVersion: number, status: 'draft', version: 1, parentId: null,
       damageAnswer: null, pins: [], oldPins, nextPin: 1, items: {}, tyres: {}, readings: {}, readingNotes: {}, straps: null, seal: '', doorsLock: false, cleanliness: null,
       signature: null, signedAt: null, notes: '', createdAt: now, updatedAt: now, sentAt: null, currentStep: 'trailer', corrections: [],
@@ -310,6 +323,46 @@ function Find() {
           {btn('Carry on with that one', 'p', { onClick: () => nav('/check/' + dup.id, { replace: true }) })}
           {btn('Start again (deletes it)', 'dg', { h: 56, onClick: async () => { await db.checks.delete(dup.id); await db.photos.where('checkId').equals(dup.id).modify({ removedAt: new Date().toISOString() }); setDup(null); setStage('find'); } })}
         </>, { onClose: () => setStage('find') })}
+      </div>
+    );
+  }
+
+  /* From the business: a trailer we sold, being bought back. Say what it was, then ask about its STC number. */
+  if ((stage === 'soldbefore' || stage === 'newstc') && match) {
+    const t = match.t, old = stcLabel(t.stc_no);
+    const head = css('font-family:' + PT + ';font-weight:800;font-size:22px;letter-spacing:-0.02em');
+    const para = css('font-size:16px;line-height:1.45');
+    const back = (keep: boolean, num: string | null) => {
+      rebuy.current = { oldStc: t.stc_no, soldTo: t.customer || '', soldOn: t.sold_date || null, keep, newStc: num };
+      confirm(match, [...passed, 'soldbefore']);
+    };
+    const typed = newStc.replace(/\D/g, '');
+    const valid = /^\d{5,7}$/.test(typed);
+    return (
+      <div style={css(screen)}>
+        {bar}
+        {scroll(trailerMatch(match, { plain: true }), 'gap:10px')}
+        {stage === 'soldbefore' ? sheet(<>
+          <div style={head}>We&rsquo;ve sold this trailer before</div>
+          <div style={para}>{t.c_no || t.chassis_no || 'It'} was sold{t.customer ? <> to <b>{t.customer}</b></> : null}{t.sold_date ? <> on <b>{dayMonYear(t.sold_date)}</b></> : null}.</div>
+          <div style={para}>We had it in stock as <b>{old}</b>.</div>
+          <div style={css('font-size:17px;font-weight:700;line-height:1.4')}>Are we keeping {old}, or giving it a new STC number?</div>
+          {btn('Keep ' + old, 'p', { onClick: () => back(true, null) })}
+          {btn('Give it a new STC number', 's', { onClick: () => { setNewStc(''); setStage('newstc'); } })}
+          {btn('Pick another trailer', 'g', { h: 56, onClick: () => { setStage('find'); setPassed([]); } })}
+        </>, { onClose: () => { setStage('find'); setPassed([]); }, label: 'Sold before' }) : sheet(<>
+          <div style={head}>Do you know the new STC number?</div>
+          <div style={para}>If you do, type it in. If not, carry on and the office will give it one. {old} won&rsquo;t be used again.</div>
+          <label htmlFor="newstc" style={css('font-weight:700;font-size:16px')}>New STC number</label>
+          <input id="newstc" autoFocus value={newStc} onChange={(e) => setNewStc(e.target.value)} inputMode="numeric" autoComplete="off" placeholder="e.g. 146012"
+            style={css('min-height:64px;padding:0 16px;border-radius:8px;background:' + W + ';border:3px solid ' + N + ';font-family:' + MO + ';font-weight:800;font-size:24px;letter-spacing:0.04em;color:' + N + ';outline:none;width:100%')} />
+          {valid && typed === t.stc_no.replace(/\D/g, '') ? banner('warn', 'That’s the old STC number', 'To keep it, go back and choose Keep ' + old + '.') : null}
+          {valid && typed !== t.stc_no.replace(/\D/g, '')
+            ? btn('Use STC ' + typed, 'p', { onClick: () => back(false, typed) })
+            : btn('Use this number', 'dis', { title: valid ? 'That’s the old STC number' : 'Type the new STC number first, 5 to 7 digits' })}
+          {btn('I don’t know it', 's', { onClick: () => back(false, null) })}
+          {btn('Back', 'g', { h: 56, onClick: () => setStage('soldbefore') })}
+        </>, { onClose: () => setStage('soldbefore'), label: 'New STC number' })}
       </div>
     );
   }

@@ -114,3 +114,14 @@ pack does not say and something had to be built. Each one can be changed.
 
 - "Allow photos from the gallery" is on: checklist version 4 (migration 018), the same as version 3 apart from this. The default for a new setup is on too.
 - A gallery photo is still recorded as one (`fromGallery` on the photo). It can be switched off again in the office, under Lists and wording.
+
+## Bought back trailers (from the business, 11 Dec 2026)
+
+- Checking in newly-purchased stock (Check in, Trailer sales), a chassis or C number that finds a trailer on the stock sheet's Sold List asks first: "We've sold this trailer before". It says who it was sold to and when, and the STC number we had it under, then asks "Are we keeping STC X, or giving it a new STC number?"
+- Keep: the check carries the old STC number.
+- New: the next screen asks "Do you know the new STC number?". A typed number (5 to 7 digits, not the old one) is used. "I don't know it" carries on with no STC number, as any newly-purchased trailer does.
+- The check sheet's notice, the email ("Bought back" row), the details file and the head office to-do all say what the previous STC number was and whether it's kept, replaced (and by what) or still needed.
+- "When" is the Sold List's Dispatch Date, or its Order Date if it hasn't one: the import now reads both (migration 019, `trailers.sold_date`).
+- The supplier is filled in as the customer it was sold to, since that's most likely who it's bought back from. It can be changed.
+- The sheet's sales rep and yard for a sold trailer are from when we last had it, so the "not your trailer" and "stock sheet says" questions aren't asked for a bought-back trailer.
+- Only Check in, Trailer sales asks. Once the office has moved a trailer back into stock on the sheet, it's no longer on the Sold List and nothing is asked.

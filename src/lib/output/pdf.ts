@@ -11,7 +11,7 @@ import type { Check, Config, PhotoMeta } from '../../data/types';
 import type { View, Drawing } from '../../kit/drawings';
 import { assetSVGString, VIEWS } from '../../kit/drawings';
 import { N, N1, R, PA, SU, W, G, A, A1 } from '../../kit/tokens';
-import { dirWord, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys, isSaleOut, SALES_SHOTS, photoFor, noStc, trailerTag } from '../check';
+import { dirWord, drawingFor, itemsFor, readingsFor, strapsApply, tyreKeys, isSaleOut, SALES_SHOTS, photoFor, noStc, trailerTag, reboughtNote } from '../check';
 import { num, dayMonYear } from '../format';
 import {
   VIEW_ORDER, when, dateTime, typeLine, rateShort, assetShort, accountOrder, livePins, photoRefs, oldNote,
@@ -694,7 +694,9 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
 
   /* ---- Still needed, from the business: newly-purchased stock has no STC number yet, and its photos may come later ---- */
   const owed: string[] = [];
-  if (noStc(c)) owed.push('STC number needed. This trailer hasn’t got one yet: head office to give it one.');
+  /* From the business: a trailer we sold and have bought back says what its STC number was, and whether it's kept. */
+  if (c.rebought) owed.push(reboughtNote(c));
+  else if (noStc(c)) owed.push('STC number needed. This trailer hasn’t got one yet: head office to give it one.');
   if (c.photosLater) owed.push('Photos needed. They weren’t taken at check in' + (c.photosMissing?.length ? ': ' + c.photosMissing.join(', ') : '') + '.');
   for (const t of owed) {
     font(doc, 'b', true, 9, N);
