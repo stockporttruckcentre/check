@@ -2,7 +2,7 @@
    spreadsheet" (source/08 S_output, Rules). One header row, one data row, RFC 4180:
    CRLF line ends, every field quoted when it holds a comma, a quote or a line break. */
 import type { Check, Config } from '../../data/types';
-import { stcLabel, typeName, dirWord, lineName, noStc, VIEW_NAMES, itemsFor, readingsFor, strapsApply, tyreKeys, subjectFor } from '../check';
+import { stcLabel, typeName, dirWord, lineName, noStc, reboughtNote, VIEW_NAMES, itemsFor, readingsFor, strapsApply, tyreKeys, subjectFor } from '../check';
 import { when, dateTime, pounds, livePins, typeCell, oldNote, tyreName, answerWord, newPins, inReasonText, regText, chassisOf } from './text';
 
 export function csvField(v: unknown): string {
@@ -26,6 +26,7 @@ export function csvColumns(c: Check, config: Config): [string, unknown][] {
     ['Tail lift fitted', yes(c.tailLift)],
     ['Rear doors fitted', yes(c.rearDoors)],
     ['Sales or rental', c.line ? lineName(c.line) : ''],
+    ['Bought back', reboughtNote(c)],
     ['Photos to take later', c.photosLater ? (c.photosMissing || []).join('; ') || 'Yes' : ''],
     ['Check in reason', inReasonText(c)],
     ['Customer or supplier', c.customer],

@@ -15,7 +15,7 @@ import { useSession } from '../lib/session';
 import { db, kvGet } from '../lib/db';
 import { queueSend, useSync, kick, pushDraft } from '../lib/sync';
 import { supabase } from '../lib/supabase';
-import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, tyrePhotos, lineName, lineText, isSaleOut, isNewStock, photosOwed, noStc, type Shot, type StepStatus } from '../lib/check';
+import { steps as stepList, percent, missingAll, fleetTag, dirWord, stcLabel, shotsFor, itemsFor, readingsFor, strapsApply, tyreKeys, photoFor, typeName, tyrePhotos, lineName, lineText, isSaleOut, isNewStock, photosOwed, noStc, reboughtNote, type Shot, type StepStatus } from '../lib/check';
 import { num, time } from '../lib/format';
 import { buzz } from '../lib/photo';
 import type { Check, Config, PhotoMeta, StepId, ItemAnswer } from '../data/types';
@@ -109,7 +109,8 @@ export function Hub() {
         {c.reopenReason ? banner('info', 'Reopened: ' + c.reopenReason, 'When you send it, the office gets it as version ' + c.version + '. The original stays on record.') : null}
         {c.flags.delivery ? banner('ok', DELIVERY_TITLE, DELIVERY_BODY) : null}
         {c.flags.notOnSheet ? banner('warn', 'Not on the stock sheet', 'The office will see this flagged.') : null}
-        {c.flags.noStcNumber ? banner('warn', 'No STC number yet', 'The office will see this flagged.') : null}
+        {c.rebought ? banner(c.rebought.keep || c.rebought.newStc ? 'ok' : 'warn', 'Bought back', reboughtNote(c).replace(/^STC number needed\. /, '').replace(/^Bought back\. /, '')) : null}
+        {c.flags.noStcNumber && !c.rebought ? banner('warn', 'No STC number yet', 'The office will see this flagged.') : null}
         {c.flags.repeat ? banner('warn', (c.direction === 'OUT' ? 'Checked out' : 'Checked in') + ' last time too', 'The office will see this flagged.') : null}
         {x.st.map((s) => (
           <div key={s.id}>{stepRow(s.name, s.id === 'sign' && s.state === 'lock' ? '' : s.sub, s.state, {
@@ -163,7 +164,8 @@ export function Customer() {
     <div style={css(screen)}>
       {bar(inn ? 'Where it’s from' : 'Customer', c, x.save, x.pr, () => nav('/check/' + c.id), stcLabel(c.stcNo) + ' · ' + dirWord(c.direction))}
       {scroll(<>
-        {noStc(c) ? banner('warn', 'No STC number yet', 'It’s on the check in sheet and the email as needed. Head office will give it one.' + (c.chassisNo ? ' Chassis ' + c.chassisNo + '.' : '')) : null}
+        {c.rebought ? banner(c.rebought.keep || c.rebought.newStc ? 'ok' : 'warn', 'Bought back', reboughtNote(c).replace(/^STC number needed\. /, '').replace(/^Bought back\. /, '') + ' This is on the check in sheet and the email.')
+          : noStc(c) ? banner('warn', 'No STC number yet', 'It’s on the check in sheet and the email as needed. Head office will give it one.' + (c.chassisNo ? ' Chassis ' + c.chassisNo + '.' : '')) : null}
         {/* Trailer sales or rental is picked before the trailer, so it is not asked again (from the business).
             Only a check started before that choice existed asks it here. */}
         {line ? null : <div role="radiogroup" aria-label="Trailer sales or rental?" style={css('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>

@@ -4,7 +4,7 @@
 import type { Check, Config, Direction, Trailer, TrailerTypeId, ShotDef, ItemDef, ReadingDef, StepId, PhotoMeta, Zone } from '../data/types';
 import type { View, Drawing } from '../kit/drawings';
 import { applies, fill } from '../data/defaults';
-import { isoDate } from './format';
+import { isoDate, dayMonYear } from './format';
 
 /* ---------------- What the trailer is ---------------- */
 
@@ -113,6 +113,17 @@ export const isSales = (c: Pick<Check, 'line'>) => c.line === 'sales';
 export const isNewStock = (c: Pick<Check, 'line' | 'direction'>) => c.line === 'sales' && c.direction === 'IN';
 /** The trailer has no STC fleet number yet, so head office has to give it one. */
 export const noStc = (c: Pick<Check, 'stcNo' | 'flags'>) => /^NOSTC-/.test(c.stcNo) || !!c.flags?.noStcNumber;
+
+/** From the business: the note a bought-back trailer carries on the check sheet, the email and the details file. */
+export function reboughtNote(c: Pick<Check, 'rebought'>): string {
+  const r = c.rebought;
+  if (!r) return '';
+  const old = stcLabel(r.oldStc);
+  const was = 'Previous STC number was ' + old + (r.soldTo || r.soldOn ? ' (sold' + (r.soldTo ? ' to ' + r.soldTo : '') + (r.soldOn ? ' on ' + dayMonYear(r.soldOn) : '') + ')' : '') + '.';
+  if (r.keep) return 'Bought back. ' + was + ' We\u2019re using the same STC number again.';
+  if (r.newStc) return 'Bought back. ' + was + ' It now has a new STC number, ' + stcLabel(r.newStc) + '. ' + old + ' isn\u2019t being used any more.';
+  return 'STC number needed. Bought back. ' + was + ' It needs a new STC number assigning, as ' + old + ' isn\u2019t being used any more.';
+}
 /** Photos to be taken later, and still missing. */
 export function photosOwed(c: Check, config: Config, photos: PhotoMeta[]): string[] {
   if (!c.photosLater) return [];
