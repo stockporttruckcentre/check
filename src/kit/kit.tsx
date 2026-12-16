@@ -66,7 +66,7 @@ export function progbar(p: number, l?: ReactNode) {
 export interface TopbarOpts { sub?: ReactNode; back?: boolean; close?: boolean; save?: SaveState; prog?: number; progLabel?: ReactNode; onBack?: () => void; right?: ReactNode }
 export function topbar(title: ReactNode, o: TopbarOpts = {}) {
   return (
-    <div style={css('flex:none;background:' + W + ';border-bottom:1px solid ' + BL + ';padding:8px 12px 10px')}>
+    <div style={css('flex:none;background:' + W + ';border-bottom:1px solid ' + BL + ';padding:max(8px, env(safe-area-inset-top, 0px)) 12px 10px')}>
       <div style={css('display:flex;align-items:center;gap:8px;min-height:48px')}>
         {o.back !== false
           ? <button type="button" className="k-tap k-reset" onClick={o.onBack} aria-label={o.close ? 'Close' : 'Back'} style={css('width:48px;height:48px;display:flex;align-items:center;justify-content:center;color:' + N + ';background:transparent;border:0;padding:0')}>{ic(o.close ? 'cross' : 'back', 26)}</button>
@@ -102,7 +102,7 @@ export function btn(t: ReactNode, k?: BtnKind, o: BtnOpts = {}) {
   );
 }
 export function footer(inner: ReactNode) {
-  return <div style={css('flex:none;margin-top:auto;background:' + W + ';border-top:1px solid ' + BL + ';padding:12px 16px 22px;display:flex;flex-direction:column;gap:10px')}>{inner}</div>;
+  return <div style={css('flex:none;margin-top:auto;background:' + W + ';border-top:1px solid ' + BL + ';padding:12px 16px max(22px, calc(env(safe-area-inset-bottom, 0px) + 12px));display:flex;flex-direction:column;gap:10px')}>{inner}</div>;
 }
 export function scroll(inner: ReactNode, c?: string) {
   return <div data-scroll-area="true" style={css('flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;padding:16px;display:flex;flex-direction:column;gap:12px;' + (c || ''))}>{inner}</div>;
@@ -110,7 +110,7 @@ export function scroll(inner: ReactNode, c?: string) {
 export function bnav(a: number, o: { go: (i: number) => void; unfinished?: number }) {
   const items: [string, string][] = [['home', 'Home'], ['plus', 'New check'], ['draft', 'Unfinished'], ['list', 'History']];
   return (
-    <nav style={css('flex:none;margin-top:auto;background:' + W + ';border-top:1px solid ' + BL + ';display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px 20px')}>
+    <nav style={css('flex:none;margin-top:auto;background:' + W + ';border-top:1px solid ' + BL + ';display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px max(20px, calc(env(safe-area-inset-bottom, 0px) + 8px))')}>
       {items.map((x, i) => {
         const on = i === a;
         return (
@@ -169,7 +169,7 @@ export function sheet(inner: ReactNode, o: { center?: boolean; onClose?: () => v
   return (
     <div role="dialog" aria-modal="true" aria-label={o.label} onClick={o.onClose ? (e) => { if (e.target === e.currentTarget) o.onClose!(); } : undefined}
       style={css('position:fixed;inset:0;z-index:50;background:rgba(9,22,58,0.55);display:flex;flex-direction:column;justify-content:' + (o.center ? 'center' : 'flex-end') + ';padding:' + (o.center ? '0 18px' : '0'))}>
-      <div style={css('background:' + W + ';border-radius:' + (o.center ? '16px' : '20px 20px 0 0') + ';padding:' + (o.center ? '24px 20px 20px' : '10px 18px 26px') + ';display:flex;flex-direction:column;gap:12px;max-height:92dvh;overflow-y:auto;width:100%;max-width:560px;margin:0 auto;box-sizing:border-box')}>
+      <div style={css('background:' + W + ';border-radius:' + (o.center ? '16px' : '20px 20px 0 0') + ';padding:' + (o.center ? '24px 20px 20px' : '10px 18px max(26px, calc(env(safe-area-inset-bottom, 0px) + 14px))') + ';display:flex;flex-direction:column;gap:12px;max-height:92dvh;overflow-y:auto;width:100%;max-width:560px;margin:0 auto;box-sizing:border-box')}>
         {o.center ? null : o.onClose
           ? <button type="button" className="k-reset" aria-label="Close" onClick={o.onClose} style={css('width:44px;height:5px;border-radius:3px;background:#CBCBC6;margin:0 auto 8px;border:0;padding:0;flex:none')} />
           : <div aria-hidden="true" style={css('width:44px;height:5px;border-radius:3px;background:#CBCBC6;margin:0 auto 8px;flex:none')} />}
