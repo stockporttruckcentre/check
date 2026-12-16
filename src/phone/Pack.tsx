@@ -52,8 +52,15 @@ export function Pack({ id }: { id: string }) {
         const out = await import('../lib/output');
         const f = await out.outputFiles(got.check, { ...DEFAULT_CONFIG, ...(got.config || {}) } as Config, photos, async (p) => blobs.get(p.id)!);
         files.current = { pdf: f.pdf, zip: f.zip };
-        out.downloadFile(f.zip, f.zip.name);
-        setTimeout(() => out.downloadFile(f.pdf, f.pdf.name), 600);
+        /* When the app has just been updated, the page reloads itself once a moment after opening.
+           Each file is downloaded once per link per minute, so a reload doesn't download it twice. */
+        const once = (which: 'zip' | 'pdf') => {
+          const k = 'pack:' + id + ':' + which;
+          try { const at = Number(sessionStorage.getItem(k) || 0); if (Date.now() - at < 60000) return; sessionStorage.setItem(k, String(Date.now())); } catch { /* private mode */ }
+          out.downloadFile(f[which], f[which].name);
+        };
+        once('zip');
+        setTimeout(() => once('pdf'), 600);
         setState('done');
       } catch (e) {
         setErr((e as Error).message || 'Something went wrong.'); setState('error');
