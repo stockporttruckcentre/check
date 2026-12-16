@@ -135,3 +135,9 @@ History records the first download of each sent check (`mark_check_downloaded`) 
 ## The Teams card downloads the check without signing in
 
 From the business: the office opens the card on a PC that isn't signed in to the app, so typing the code and a name each time was too slow. Each check has a random `pack_token` (migration 021). The card's "Download the check" goes to `/pack/:id?t=<token>`, which needs no sign-in: the `pack` edge function checks the token and hands over that one sent check, its checklist version and ten-minute links to its photos, and records the download as "Downloaded from Teams". The page builds the zip and the check sheet in the browser, as the phone does, and downloads both. "Open in the app" still opens it in History. Anyone holding a card's link can download that one check, so the link lives only in the Teams chat; changing a check's `pack_token` stops its old link working.
+
+## The phone's final screen says the check has gone to the office
+
+From the business (email to staff, 16 Dec): the yard just finishes the check and reaches the green screen. It says "Sent to the office: the office has been told in Teams". Done is the main button; Download the check and Email or share it are still there for when they're needed. A download from that screen doesn't count as the office having the check.
+
+If nobody has downloaded a sent check a day after it was sent, it is posted to the Teams group again with an "Important: not downloaded yet" banner (migration 022, `teams_remind`, hourly at 17 minutes past). Each check is reminded once; test records are skipped.

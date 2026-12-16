@@ -15,7 +15,7 @@ interface Body {
   id?: string; token?: string | null; ref?: string | null; version?: number | null; direction?: string | null; line?: string | null;
   inReason?: string | null; stc?: string | null; cNo?: string | null; chassis?: string | null;
   customer?: string | null; by?: string | null; site?: string | null; sentAt?: string | null;
-  newDamage?: number | null; isTest?: boolean | null;
+  newDamage?: number | null; isTest?: boolean | null; reminder?: boolean | null;
 }
 interface Req { method?: string; headers: Record<string, string | string[] | undefined>; body?: Body }
 interface Res { status: (n: number) => Res; json: (b: unknown) => void }
@@ -45,10 +45,17 @@ export function card(b: Body) {
     { title: 'New damage', value: b.newDamage ? String(b.newDamage) : 'None' },
     b.ref ? { title: 'Ref', value: b.ref + (b.version && b.version > 1 ? ', version ' + b.version : '') } : null,
   ].filter(Boolean);
-  const body: unknown[] = [
+  const body: unknown[] = [];
+  /* From the business: a check nobody has downloaded a day after it was sent is posted again,
+     marked important (supabase/migrations/022_teams_reminder.sql). */
+  if (b.reminder) body.push({ type: 'Container', style: 'attention', bleed: true, items: [
+    { type: 'TextBlock', text: 'Important: not downloaded yet', weight: 'Bolder', size: 'Medium', color: 'Attention', wrap: true },
+    { type: 'TextBlock', text: 'Sent ' + when + ' and nobody has downloaded it.', wrap: true, spacing: 'None' },
+  ] });
+  body.push(
     { type: 'TextBlock', text: dir + ' · ' + trailer, weight: 'Bolder', size: 'Large', wrap: true },
     { type: 'FactSet', facts },
-  ];
+  );
   if (noStc(b)) body.push({ type: 'TextBlock', text: 'STC number needed. Head office to give it one.', color: 'Warning', weight: 'Bolder', wrap: true });
   if (b.isTest) body.push({ type: 'TextBlock', text: 'Marked as a test record.', isSubtle: true, wrap: true });
   return {

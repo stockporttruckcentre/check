@@ -28,12 +28,13 @@ export async function checkZip(c: Check): Promise<File> {
   return f.zip;
 }
 
-export async function downloadZip(zip: File, id: string): Promise<void> {
+export async function downloadZip(zip: File, id: string, office = true): Promise<void> {
   const out = await import('./output');
   out.downloadFile(zip, zip.name);
   await kvSet('downloaded:' + id, Date.now());
   /* The office's History shows which sent checks nobody has downloaded yet. Only the first
-     download is kept. Without signal it isn't recorded, and the check stays on the list. */
-  try { await supabase.rpc('mark_check_downloaded', { p_id: id, p_by: getSession().user?.name || '' }); } catch { /* no signal */ }
+     download is kept. Without signal it isn't recorded, and the check stays on the list. A download
+     from the phone's own final screen passes office = false and isn't counted. */
+  if (office) try { await supabase.rpc('mark_check_downloaded', { p_id: id, p_by: getSession().user?.name || '' }); } catch { /* no signal */ }
 }
 export const downloadedAt = (id: string) => kvGet<number>('downloaded:' + id);
