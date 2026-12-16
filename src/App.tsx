@@ -12,6 +12,7 @@ import { db, keepStorage, kvGet, kvSet } from './lib/db';
 import { steps as stepList, percent, fleetTag, dirWord } from './lib/check';
 import { time } from './lib/format';
 import SignIn from './phone/SignIn';
+import { Pack } from './phone/Pack';
 import { Home, Unfinished, History, Me, TextSize, Storage, SentRecord, applyTextSize, screen } from './phone/Places';
 import { ChooseDirection, FindTrailer, ChooseLine } from './phone/NewCheck';
 import { Hub, Customer, Photos, Items, Tyres, Readings, Seals, Review, Sign, Sent } from './phone/Inspection';
@@ -131,6 +132,10 @@ function RecordRoute() { const { id } = useParams(); return <SentRecord id={id!}
 function Shell() {
   const { user, ready, needPin } = useSession();
   const [welcomed, setWelcomed] = useState(false);
+  const loc = useLocation();
+  /* The Teams card's download link works without signing in: it carries the check's own token. */
+  const pack = loc.pathname.match(/^\/pack\/([0-9a-f-]{36})$/i);
+  if (pack) return <Pack id={pack[1]} />;
   if (!ready) return <div style={css(screen)} />;
   if (!user || needPin) return <SignIn />;
   if (!user.perms.do_checks && !user.perms.edit_config) {
