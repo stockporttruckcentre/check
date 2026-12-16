@@ -783,10 +783,12 @@ export function Sent() {
       setShare(await out.shareCheck(c, cfg, [files.pdf, files.zip]));
     } catch { setShare('error'); }
   }
-  /* Until checks email themselves to the office (that needs SSO), the person downloads the zip and passes it on. */
-  async function download() { if (!files) return; await downloadZip(files.zip, c.id); setDl(Date.now()); buzz('double'); }
-  const dlBtn = files ? btn(dl ? 'Download again' : 'Download the check', 'p', { ic: 'down', h: 72, css: 'font-size:21px', onClick: download })
-    : btn('Making the PDF and zip', 'p', { h: 72, loading: share !== 'error', onClick: download });
+  /* From the business: the office is told in Teams when a check is sent (api/notify-teams.ts), so the
+     yard doesn't download or email it. Both stay here for when it's needed. A download from this
+     screen doesn't count as the office having it, so it doesn't stop the office's alert or reminder. */
+  async function download() { if (!files) return; await downloadZip(files.zip, c.id, false); setDl(Date.now()); buzz('double'); }
+  const dlBtn = files ? btn(dl ? 'Download again' : 'Download the check', 's', { ic: 'down', onClick: download })
+    : btn('Making the PDF and zip', 's', { loading: share !== 'error', onClick: download });
 
   /* Still sending, with signal: show each part as it goes. */
   if (c.status === 'waiting' && x.online && (!pg || !pg.error)) {
@@ -839,15 +841,16 @@ export function Sent() {
           : <div style={css('font-size:16px;opacity:0.9')}>Saved on this phone. It will send by itself when there&rsquo;s signal.</div>}
       </div>
       {footer(<>
-        {dl ? banner('ok', 'Downloaded', <>Saved to this phone&rsquo;s Downloads as <b style={{ overflowWrap: 'anywhere' }}>{files?.zip.name || 'the zip'}</b>. It&rsquo;s also kept on the History tab if you need it again.</>)
-          : banner('info', 'Download it to pass on', 'The check isn’t emailed to the office yet. Download the zip (the PDF and photos) and send it on.')}
+        {queued ? banner('info', 'The office is told when it sends', 'You don’t need to download or email it.')
+          : banner('ok', 'Sent to the office', 'The office has been told in Teams. You don’t need to download or email it.')}
+        {dl ? banner('ok', 'Downloaded', <>Saved to this phone&rsquo;s Downloads as <b style={{ overflowWrap: 'anywhere' }}>{files?.zip.name || 'the zip'}</b>. It&rsquo;s also kept on the History tab if you need it again.</>) : null}
         {share === 'shared' ? banner('ok', 'Ready in the app you picked', 'Check it went.') : null}
         {share === 'error' ? banner('err', 'The PDF couldn’t be made', 'Your check is safe. Try again.') : null}
         {share === 'unsupported' ? banner('warn', 'This phone can’t share files from here', 'Use Download the check instead.') : null}
+        {btn('Done', 'p', { h: 72, css: 'font-size:21px', onClick: () => nav('/') })}
+        {btn('Start another check', 's', { ic: 'plus', onClick: () => nav('/new') })}
         {dlBtn}
         {files ? btn('Email or share it', 's', { ic: 'send', onClick: email }) : null}
-        {btn('Start another check', 's', { ic: 'plus', onClick: () => nav('/new') })}
-        {btn('Done', 'g', { h: 56, onClick: () => nav('/') })}
       </>)}
       {void badge}
     </div>
