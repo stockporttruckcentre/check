@@ -125,3 +125,9 @@ pack does not say and something had to be built. Each one can be changed.
 - The supplier is filled in as the customer it was sold to, since that's most likely who it's bought back from. It can be changed.
 - The sheet's sales rep and yard for a sold trailer are from when we last had it, so the "not your trailer" and "stock sheet says" questions aren't asked for a bought-back trailer.
 - Only Check in, Trailer sales asks. Once the office has moved a trailer back into stock on the sheet, it's no longer on the Sold List and nothing is asked.
+
+## Checks reach the office through Teams, not email from the phone
+
+From the business: staff can't have their STC email on a personal phone. A sent check is no longer emailed from the phone. When a check becomes sent, the database calls `/api/notify-teams` (key in Vault as `notify_key`, matched against Vercel's `NOTIFY_KEY`), which posts a card into the Teams chat whose workflow link is in `TEAMS_WEBHOOK_URL`. The card's "Open and download" button opens the check in History, where the office downloads the zip. Anything that didn't get through is tried again every five minutes, up to five times (`teams_retry`, pg_cron). Until the link is set, nothing is posted.
+
+History records the first download of each sent check (`mark_check_downloaded`) and has a "To download" filter, so the office can see what is still to collect. Checks sent before this went in are marked as emailed from the phone.

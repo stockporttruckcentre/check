@@ -126,8 +126,8 @@ export function Unfinished() {
 }
 
 /* ---------------- History ---------------- */
-interface Row { id: string; ref: string | null; direction: 'OUT' | 'IN'; stc_no: string; c_no: string | null; customer: string | null; collecting_reg: string | null; status: string; sent_at: string | null; created_at: string; new_damage: number; photos?: number }
-const FILTERS = ['All', 'Unfinished', 'Waiting to send', 'Check out', 'Check in'] as const;
+interface Row { id: string; ref: string | null; direction: 'OUT' | 'IN'; stc_no: string; c_no: string | null; customer: string | null; collecting_reg: string | null; status: string; sent_at: string | null; created_at: string; new_damage: number; photos?: number; downloaded_at?: string | null; is_test?: boolean }
+const FILTERS = ['All', 'To download', 'Unfinished', 'Waiting to send', 'Check out', 'Check in'] as const;
 export function History() {
   const go = useNav();
   const nav = useNavigate();
@@ -140,7 +140,7 @@ export function History() {
   useEffect(() => {
     if (!online) { setServer([]); return; }
     setServer(null);
-    supabase.from('checks').select('id, ref, direction, stc_no, c_no, customer, collecting_reg, status, sent_at, created_at, new_damage').eq('status', 'sent').is('deleted_at', null)
+    supabase.from('checks').select('id, ref, direction, stc_no, c_no, customer, collecting_reg, status, sent_at, created_at, new_damage, downloaded_at, is_test').eq('status', 'sent').is('deleted_at', null)
       .order('sent_at', { ascending: false }).limit(100).then(({ data }) => setServer((data || []) as Row[]));
   }, [online]);
   /* From the business: hold a record down (or right click it) to mark it as a test record, so the
@@ -173,12 +173,17 @@ export function History() {
   const rows: Row[] = useMemo(() => {
     const fromPhone: Row[] = local.map((c) => ({ id: c.id, ref: c.ref, direction: c.direction, stc_no: c.stcNo, c_no: c.cNo, customer: c.customer, collecting_reg: c.collectingReg, status: c.status, sent_at: c.sentAt, created_at: c.createdAt, new_damage: c.pins.filter((p) => !p.removedAt && p.status === 'new').length }));
     const ids = new Set(fromPhone.map((r) => r.id));
+    const byId = new Map((server || []).map((r) => [r.id, r]));
+    for (const r of fromPhone) { const sv = byId.get(r.id); if (sv) { r.downloaded_at = sv.downloaded_at; r.is_test = sv.is_test; } }
     return [...fromPhone, ...(server || []).filter((r) => !ids.has(r.id))];
   }, [local, server]);
   const ql = q.trim().toLowerCase();
-  const shown = rows.filter((r) => (f === 'All' || (f === 'Unfinished' && r.status === 'draft') || (f === 'Waiting to send' && r.status === 'waiting') || (f === 'Check out' && r.direction === 'OUT') || (f === 'Check in' && r.direction === 'IN'))
+  /* From the business: the office downloads sent checks from here, so a sent check nobody has
+     downloaded yet is shown as such. Test records don't count. Needs signal to know. */
+  const toDownload = (r: Row) => r.status === 'sent' && server !== null && r.downloaded_at === null && !tests.has(r.id);
+  const shown = rows.filter((r) => (f === 'All' || (f === 'To download' && toDownload(r)) || (f === 'Unfinished' && r.status === 'draft') || (f === 'Waiting to send' && r.status === 'waiting') || (f === 'Check out' && r.direction === 'OUT') || (f === 'Check in' && r.direction === 'IN'))
     && (!ql || [r.ref, r.stc_no, r.c_no, r.customer, r.collecting_reg].some((x) => (x || '').toLowerCase().includes(ql))));
-  const count = (k: (typeof FILTERS)[number]) => rows.filter((r) => k === 'All' || (k === 'Unfinished' && r.status === 'draft') || (k === 'Waiting to send' && r.status === 'waiting')).length;
+  const count = (k: (typeof FILTERS)[number]) => rows.filter((r) => k === 'All' || (k === 'To download' && toDownload(r)) || (k === 'Unfinished' && r.status === 'draft') || (k === 'Waiting to send' && r.status === 'waiting')).length;
   return (
     <div style={css(screen)}>
       {topbar('History', { back: false })}
@@ -189,7 +194,7 @@ export function History() {
             style={css('flex:1;border:0;outline:none;font-size:18px;font-family:inherit;background:transparent;color:' + N)} />
         </div>
         <div style={css('display:flex;gap:10px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none')}>
-          {FILTERS.map((k) => <span key={k} style={{ flex: 'none' }}>{chip(k, f === k, { n: k === 'All' || k === 'Unfinished' || k === 'Waiting to send' ? count(k) : null, onClick: () => setF(k) })}</span>)}
+          {FILTERS.map((k) => <span key={k} style={{ flex: 'none' }}>{chip(k, f === k, { n: k === 'All' || k === 'To download' || k === 'Unfinished' || k === 'Waiting to send' ? count(k) : null, onClick: () => setF(k) })}</span>)}
         </div>
         {server === null && online
           ? [0, 1, 2].map((i) => <div key={i} style={css('padding:16px;border-radius:8px;background:' + W + ';border:1px solid ' + BL)}><div style={css('width:40%;height:18px;border-radius:4px;background:#EFEFEC')} /><div style={css('display:flex;gap:10px;margin-top:14px')}><div style={css('width:90px;height:40px;border-radius:6px;background:#E2E2DE')} /><div style={css('flex:1')}><div style={css('width:70%;height:14px;border-radius:4px;background:#EFEFEC')} /><div style={css('width:50%;height:14px;border-radius:4px;background:#EFEFEC;margin-top:8px')} /></div></div></div>)
@@ -202,7 +207,7 @@ export function History() {
               <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center')}><span style={css('display:flex;gap:8px;flex-wrap:wrap')}>{badge(r.direction === 'OUT' ? 'CHECK OUT' : 'CHECK IN', r.direction === 'OUT' ? 'out' : 'in')}{tests.has(r.id) ? badge('TEST RECORD', 'warn') : null}</span><span style={css('font-size:14px;color:' + MU)}>{when(r.sent_at || r.created_at)}</span></div>
               <div style={css('display:flex;align-items:center;gap:12px;margin-top:14px')}>{fleet(r.c_no || stcLabel(r.stc_no))}<div style={css('min-width:0;overflow-wrap:anywhere')}><div style={css('font-weight:700;font-size:17px')}>{r.customer || 'No customer'}</div>{r.collecting_reg ? <div style={css('font-size:14px;color:' + MU)}>Collecting: <b style={css('font-family:' + MO)}>{r.collecting_reg}</b></div> : null}</div></div>
               <div style={css('display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid ' + BD)}>
-                {r.status === 'sent' ? badge('✓ SENT', 'ok') : r.status === 'waiting' ? badge('⏱ WAITING TO SEND', 'pend') : badge('UNFINISHED', 'draft')}
+                {r.status === 'sent' ? <span style={css('display:flex;gap:8px;flex-wrap:wrap')}>{badge('✓ SENT', 'ok')}{toDownload(r) ? badge('NOT DOWNLOADED', 'pend') : null}</span> : r.status === 'waiting' ? badge('⏱ WAITING TO SEND', 'pend') : badge('UNFINISHED', 'draft')}
                 <span style={css('font-size:14px;color:' + MU)}>{r.new_damage ? r.new_damage + ' damage' : 'No new damage'}</span>
               </div>
             </button>
@@ -351,6 +356,11 @@ export function SentRecord({ id }: { id: string }) {
   const [photos, setPhotos] = useState(0);
   const [dl, setDl] = useState<'busy' | 'done' | 'error' | null>(null);
   const [dlName, setDlName] = useState('');
+  const [got, setGot] = useState<{ at: string; by: string | null } | null>(null);
+  useEffect(() => {
+    supabase.from('checks').select('downloaded_at, downloaded_by').eq('id', id).maybeSingle()
+      .then(({ data }) => setGot(data?.downloaded_at ? { at: data.downloaded_at as string, by: (data.downloaded_by as string | null) || null } : null), () => undefined);
+  }, [id, dl]);
   useEffect(() => {
     (async () => {
       const local = await db.checks.get(id);
@@ -386,6 +396,7 @@ export function SentRecord({ id }: { id: string }) {
         {stepRow('Damage', nd ? nd + ' new' : 'No new damage', 'done', { r: ic('lock', 20, SU) })}
         {stepRow('Tyres', tyres + ' readings', 'done', { r: ic('lock', 20, SU) })}
         {c.ref ? <div style={css('font-family:' + MO + ';font-weight:800;font-size:16px;color:' + N5)}>REF {c.ref}</div> : null}
+        {got ? <div style={css('font-size:15px;color:' + MU)}>Downloaded {when(got.at).replace('Today', 'today')}{got.by ? ' by ' + got.by : ''}</div> : null}
         {(c.corrections || []).map((x, i) => <div key={i} style={css('font-size:15px;line-height:1.45')}><b>{x.by}</b> {when(x.at)}: {x.text}</div>)}
       </>)}
       {footer(<>
