@@ -831,9 +831,11 @@ export function Sent() {
   /* Sent (green), or queued with no signal (blue). */
   const queued = c.status !== 'sent';
   const bg = queued ? N5 : G;
+  /* On a short screen (iPhones especially) the green part gives way and the screen scrolls, so every
+     button can be reached. Where it all fits, it looks exactly as before. */
   return (
-    <div style={css(screen)}>
-      <div style={css('flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:' + bg + ';color:#fff;text-align:center')}>
+    <div style={css(screen + ';overflow-y:auto')}>
+      <div style={css('flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:max(24px, env(safe-area-inset-top, 0px)) 24px 24px;background:' + bg + ';color:#fff;text-align:center')}>
         <span style={css('width:110px;height:110px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center')}>{ic(queued ? 'clock' : 'tick', 70, bg, 3.4)}</span>
         <div style={css('font-family:' + PT + ';font-weight:800;font-size:32px;letter-spacing:-0.03em')} role="status">{queued ? 'Will send when there’s signal' : 'Check complete'}</div>
         <div style={css('font-size:18px;line-height:1.45')}>{fleetTag(c)} &middot; {dirWord(c.direction)}<br />{live.length} photos &middot; {nd ? nd + ' new damage' : 'no new damage'}</div>

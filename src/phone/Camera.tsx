@@ -207,7 +207,7 @@ export default function Camera(p: CameraProps) {
   }
 
   async function capture() {
-    if (busy || !video.current) return;
+    if (busy || !video.current || Date.now() < quiet.current) return;
     setBusy(true); setErr(null);
     try {
       const v = video.current;
@@ -243,15 +243,25 @@ export default function Camera(p: CameraProps) {
     finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
   }
 
+  /* The photo stays on screen, with Use photo showing it's saving, until it's stored. Before, the live
+     view came back at once while the photo was still saving, so a second tap could take another
+     photo under the old name. After that, taps on the shutter are ignored for a moment, so the
+     finger lifting off Use photo can't take a photo by mistake. */
+  const [saving, setSaving] = useState(false);
+  const quiet = useRef(0);
   async function use() {
-    if (!shot) return;
+    if (!shot || saving) return;
     const s = shot;
     buzz('light');
-    setShot(null);
-    URL.revokeObjectURL(s.url);
-    await p.onUse(s);
+    setSaving(true);
+    try { await p.onUse(s); } finally {
+      quiet.current = Date.now() + 700;
+      setSaving(false);
+      setShot(null);
+      URL.revokeObjectURL(s.url);
+    }
   }
-  function retake() { if (shot) URL.revokeObjectURL(shot.url); setShot(null); }
+  function retake() { if (saving) return; if (shot) URL.revokeObjectURL(shot.url); quiet.current = Date.now() + 700; setShot(null); }
 
   const wrap = 'position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;font-family:\'Inter\',system-ui,sans-serif';
 
@@ -280,7 +290,7 @@ export default function Camera(p: CameraProps) {
     const warnTitle = w === 'blurry' ? 'This photo looks blurry' : w === 'dark' ? 'This photo looks too dark' : w ? 'This looks the same as the ' + w.same + ' photo. Retake?' : null;
     return (
       <div style={css(wrap + ';background:#000')}>
-        <div style={css('padding:12px 16px;color:#fff')}>
+        <div style={css('padding:max(12px, env(safe-area-inset-top, 0px)) 16px 12px;color:#fff')}>
           {w ? null : <div style={css('font-size:13px;font-weight:700;opacity:0.85')}>{p.pinTag ? p.pinTag : 'PHOTO ' + (p.n || '')}</div>}
           <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>{warnTitle || p.review || p.title}</div>
           {w === 'blurry' || w === 'dark' ? <div style={css('font-size:16px;opacity:0.9;margin-top:4px')}>The office might not be able to see damage in it.</div> : null}
@@ -289,13 +299,13 @@ export default function Camera(p: CameraProps) {
           <div style={{ width: '100%', maxHeight: '100%' }}>{photo(p.title.split(',')[0] ? labelFor(p) : '', { ar: shot.width + '/' + shot.height, src: shot.url, css: 'max-height:62dvh;margin:0 auto' + (w === 'blurry' ? ';filter:blur(0)' : '') })}</div>
         </div>
         {w
-          ? <div style={css('padding:14px 16px 26px;margin-top:auto;display:flex;flex-direction:column;gap:10px')}>
+          ? <div style={css('padding:14px 16px max(26px, calc(env(safe-area-inset-bottom, 0px) + 14px));margin-top:auto;display:flex;flex-direction:column;gap:10px')}>
               {btn('Retake', 'p', { ic: 'retake', css: 'background:#fff;color:#000;border-color:#fff', onClick: retake })}
-              {btn('Use it anyway', 'g', { h: 56, css: 'color:#fff;border:2px solid rgba(255,255,255,0.5)', onClick: use })}
+              {btn(saving ? 'Saving' : 'Use it anyway', 'g', { h: 56, css: 'color:#fff;border:2px solid rgba(255,255,255,0.5)', loading: saving, onClick: use })}
             </div>
-          : <div style={css('padding:14px 16px 26px;margin-top:auto;display:grid;grid-template-columns:1fr 1.4fr;gap:10px')}>
+          : <div style={css('padding:14px 16px max(26px, calc(env(safe-area-inset-bottom, 0px) + 14px));margin-top:auto;display:grid;grid-template-columns:1fr 1.4fr;gap:10px')}>
               {btn('Retake', 's', { ic: 'retake', css: 'background:#111;color:#fff;border-color:#fff', onClick: retake })}
-              {btn('Use photo', 'ok', { ic: 'tick', onClick: use })}
+              {btn(saving ? 'Saving' : 'Use photo', 'ok', { ic: saving ? undefined : 'tick', loading: saving, onClick: use })}
             </div>}
       </div>
     );
@@ -340,7 +350,7 @@ export default function Camera(p: CameraProps) {
     return (
       <div {...pinchProps} style={css(wrap + ';background:linear-gradient(180deg,#4A5262,#2A2F38 60%,#1A1D22);color:#fff;touch-action:none;overflow:hidden')}>
         {videoEl}{input}{errEl}
-        <div style={css('position:absolute;left:0;right:0;top:0;padding:12px 18px;background:linear-gradient(180deg,rgba(0,0,0,0.75),transparent);display:flex;align-items:center;gap:12px')}>
+        <div style={css('position:absolute;left:0;right:0;top:0;padding:max(12px, env(safe-area-inset-top, 0px)) 18px 12px;background:linear-gradient(180deg,rgba(0,0,0,0.75),transparent);display:flex;align-items:center;gap:12px')}>
           <button type="button" className="k-tap k-reset" onClick={p.onClose} aria-label="Close" style={css('width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff')}>{ic('cross', 24, '#fff')}</button>
           <span style={css('font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;background:' + R)}>{p.pinTag}</span>
           <span style={css('font-weight:800;font-size:16px;flex:1')}>{p.title}</span>
@@ -358,7 +368,7 @@ export default function Camera(p: CameraProps) {
   return (
     <div {...pinchProps} style={css(wrap + ';background:linear-gradient(180deg,#4A5262,#2A2F38 60%,#1A1D22);touch-action:none;overflow:hidden')}>
       {videoEl}{input}{errEl}
-      <div style={css('position:absolute;left:0;right:0;top:0;padding:12px 16px;background:linear-gradient(180deg,rgba(0,0,0,0.75),transparent);color:#fff')}>
+      <div style={css('position:absolute;left:0;right:0;top:0;padding:max(12px, env(safe-area-inset-top, 0px)) 16px 12px;background:linear-gradient(180deg,rgba(0,0,0,0.75),transparent);color:#fff')}>
         <div style={css('display:flex;align-items:center;gap:10px')}>
           <button type="button" className="k-tap k-reset" onClick={p.onClose} aria-label="Close" style={css('width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff;padding:0')}>{ic('cross', 26, '#fff')}</button>
           <div style={css('flex:1')}>
@@ -373,7 +383,7 @@ export default function Camera(p: CameraProps) {
         ? <div style={css('position:absolute;left:24px;right:24px;top:200px;height:240px;border:3px dashed rgba(255,255,255,0.9);border-radius:10px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px;pointer-events:none')}><span style={css('padding:6px 10px;border-radius:6px;background:rgba(0,0,0,0.6);color:#fff;font-size:14px;font-weight:700')}>{p.frame}</span></div>
         : <div style={css('position:absolute;left:30px;right:30px;top:190px;height:250px;border:3px dashed rgba(255,255,255,0.85);border-radius:10px;pointer-events:none')} />}
       {p.corner ? <div style={css('position:absolute;left:14px;bottom:190px;width:150px;border-radius:8px;background:rgba(255,255,255,0.92);padding:6px')}>{p.corner}</div> : null}
-      <div style={css('margin-top:auto;position:relative;padding:16px 20px 26px;background:linear-gradient(0deg,rgba(0,0,0,0.85),transparent);display:flex;flex-direction:column;gap:14px')}>
+      <div style={css('margin-top:auto;position:relative;padding:16px 20px max(26px, calc(env(safe-area-inset-bottom, 0px) + 14px));background:linear-gradient(0deg,rgba(0,0,0,0.85),transparent);display:flex;flex-direction:column;gap:14px')}>
         {zoomBar}
         <div style={css('display:flex;align-items:center;justify-content:space-between')}>{thumb}{shutter}{galleryBtn}</div>
       </div>
