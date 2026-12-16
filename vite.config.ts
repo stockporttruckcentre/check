@@ -26,6 +26,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,otf,ttf,woff2}'],
         navigateFallback: '/index.html',
+        // Download links from Teams always load the newest app, never an out of date offline copy.
+        navigateFallbackDenylist: [/^\/api\//, /^\/pack\//],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {
