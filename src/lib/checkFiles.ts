@@ -34,6 +34,6 @@ export async function downloadZip(zip: File, id: string): Promise<void> {
   await kvSet('downloaded:' + id, Date.now());
   /* The office's History shows which sent checks nobody has downloaded yet. Only the first
      download is kept. Without signal it isn't recorded, and the check stays on the list. */
-  void supabase.rpc('mark_check_downloaded', { p_id: id, p_by: getSession().user?.name || '' }).then(() => undefined, () => undefined);
+  try { await supabase.rpc('mark_check_downloaded', { p_id: id, p_by: getSession().user?.name || '' }); } catch { /* no signal */ }
 }
 export const downloadedAt = (id: string) => kvGet<number>('downloaded:' + id);
