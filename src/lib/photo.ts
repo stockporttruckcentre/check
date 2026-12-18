@@ -3,7 +3,7 @@
    until it is 100KB or less, then 1280px and again, never over 150KB. EXIF is
    gone because the canvas never carries it. Target, edge and limit come from
    System > Photo size. From the business (18 Dec): photos were too compressed to read
-   details, so the target and the limit are 25% higher: 125KB and 188KB. */
+   details, so the target is 250KB and the limit 300KB. */
 import type { SystemSettings } from '../data/types';
 
 export interface Shrunk { blob: Blob; width: number; height: number; bytes: number; quality: number }

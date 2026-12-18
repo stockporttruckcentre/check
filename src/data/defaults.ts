@@ -133,7 +133,7 @@ export const DEFAULT_CONFIG: Config = {
   alerts: { newDamage: true, expiredMot: true, notYourTrailer: true },
 };
 
-export const DEFAULT_SETTINGS: SystemSettings = { photo: { targetKB: 125, longEdge: 1600, hardKB: 188 }, records: { years: 6 } };
+export const DEFAULT_SETTINGS: SystemSettings = { photo: { targetKB: 250, longEdge: 1600, hardKB: 300 }, records: { years: 6 } };
 
 export function applies(types: Partial<Record<TrailerTypeId, Applies>>, t: TrailerTypeId, fitted?: boolean): boolean {
   const a = types[t] || 'no';
