@@ -60,7 +60,7 @@ export function photoFileName(c: Check, section: 'P' | 'D' | 'T' | 'R', nn: numb
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** What a check is named by: the STC number, or the C number while it hasn't got one. */
 export const trailerTag = (c: Pick<Check, 'stcNo' | 'cNo' | 'flags'>) => (noStc(c) && c.cNo ? c.cNo : stcLabel(c.stcNo));
-const plainBase = (c: Check) => safe(trailerTag(c)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '');
+const plainBase = (c: Check) => safe(trailerTag(c)) + ' - check ' + (c.direction === 'OUT' ? 'out' : 'in') + (c.version > 1 ? ' (version ' + c.version + ')' : '') + (c.signLater === 'waiting' ? ' (signatures only)' : '');
 export const reportName = (c: Check) => plainBase(c) + (isSaleOut(c) ? ' report and release note.pdf' : ' report.pdf');
 export const detailsName = (c: Check) => plainBase(c) + ' details.csv';
 export const todoName = (c: Check) => plainBase(c) + ' head office to do.txt';
@@ -194,6 +194,8 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
   const out: StepStatus[] = [];
   for (const s of config.steps) {
     if (!s.enabled) continue;
+    /* From the business: "Sign now, do the full check later" takes the customer and the signatures only. */
+    if (c.signLater === 'signing' && s.id !== 'trailer' && s.id !== 'sign') continue;
     const st: StepStatus = { id: s.id, name: s.name, sub: '', state: 'todo', missing: [], required: true, soft: 0 };
     /* From the business: a sale needs the four photos looked at, damage and the signatures. The rest is filled in if it can be. */
     const soft = isSales(c) && (s.id === 'items' || s.id === 'tyres' || s.id === 'readings' || s.id === 'seals');
@@ -246,7 +248,9 @@ export function steps(c: Check, config: Config, photos: PhotoMeta[], tried = fal
       st.sub = c.cleanliness || '';
     }
     if (soft) { st.soft = st.missing.length; st.missing = st.missing.filter((m) => m.step !== s.id); st.soft -= st.missing.length; }
-    if (s.id === 'sign') {
+    if (s.id === 'sign' && c.signLater === 'waiting') {
+      st.sub = c.signature ? c.userName + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') : 'Your signature. The ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + ' signed at the start';
+    } else if (s.id === 'sign') {
       st.sub = c.signature ? ([c.userName, c.customerNotPresent ? '' : c.customerSignedName].filter(Boolean).join(' and ') + ' · ' + (c.signedAt ? new Date(c.signedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')) : 'Your signature and the ' + (c.direction === 'IN' && c.inReason === 'new' ? 'supplier' : 'customer') + '’s' + (isSaleOut(c) ? ', with the release note' : '');
     }
     out.push(st);
@@ -272,7 +276,14 @@ export function missingText(st: StepStatus[], config: Config) {
 }
 
 /* ---------------- The email subject (README, Email and PDF) ---------------- */
+/** From the business (18 Dec): what the sheet says about "Sign now, do the full check later". */
+export function signLaterNote(c: Check): string {
+  if (c.signLater === 'waiting') return 'Signatures only, taken at drop-off. The full check hasn’t been carried out yet and is to follow.';
+  if (c.signLater === 'done' && c.dropOff) return 'Signatures taken at drop-off on ' + new Date(c.dropOff.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + '. Full check now done.';
+  return '';
+}
 export function subjectFor(c: Check, config: Config) {
+  if (c.signLater === 'waiting') return 'Signatures only, full check to follow · ' + dirWord(c.direction) + ' · ' + (noStc(c) ? (c.cNo || c.chassisNo || 'No STC number') : 'STC ' + c.stcNo) + (c.customer ? ' · ' + c.customer : '');
   const nd = c.pins.filter((p) => !p.removedAt && p.status === 'new').length;
   /* New stock has no STC number yet, so the subject says it is needed. */
   return fill(config.email.subject, {

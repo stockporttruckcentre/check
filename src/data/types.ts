@@ -24,7 +24,9 @@ export interface ReadingDef { id: string; name: string; unit: string; required: 
 export interface Zone { name: string; x0: number; y0: number; x1: number; y1: number }
 export interface Limits { lowTread: number; legalTread: number; hubJump: number; idleMinutes: number; pinTries: number; lockMinutes: number; keepDays: number }
 /* System settings (source/07 S_system): take effect straight away, not through a published version. */
-export interface SystemSettings { photo: { targetKB: number; longEdge: number; hardKB: number }; records: { years: number } }
+export interface SystemSettings { photo: { targetKB: number; longEdge: number; hardKB: number }; records: { years: number };
+  /** From the business (18 Dec): "Sign now, do the full check later" is offered while this is on. Not shown in the office area: switched on and off for the business on request, and it stops by itself after `until`. */
+  signLater?: { on: boolean; until?: string | null } }
 export interface Config {
   steps: StepDef[];
   shots: ShotDef[];
@@ -116,6 +118,12 @@ export interface Check {
   syncedAt?: string | null;
   reopenReason?: string | null;
   tried?: boolean;   // somebody has tried to send: missing rows turn red (source/03 S_status)
+  /** From the business (18 Dec), "Sign now, do the full check later": 'signing' while only the customer and the two
+      signatures are taken; 'waiting' once they are saved and the check sits in Unfinished for anyone to finish;
+      'done' once the full check has been sent. */
+  signLater?: 'signing' | 'waiting' | 'done' | null;
+  /** The employee's signature at the drop-off, kept when the full check replaces it with a new one. */
+  dropOff?: { at: string; by: string; signature: string | null } | null;
 }
 
 export interface Person {

@@ -106,6 +106,7 @@ export function Hub() {
     <div style={css(screen)}>
       {topbar(dirWord(c.direction) + ' · ' + fleetTag(c), { close: true, save: x.save, prog: x.pr.pct, onBack: () => setLeave(true) })}
       {scroll(<>
+        {c.signLater === 'waiting' && c.dropOff ? banner('info', 'Signatures taken, checks not complete', 'Signed at drop-off ' + new Date(c.dropOff.at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) + ' ' + time(c.dropOff.at) + ' by ' + c.dropOff.by + '. Do the full check, then you sign at the end.') : null}
         {c.reopenReason ? banner('info', 'Reopened: ' + c.reopenReason, 'When you send it, the office gets it as version ' + c.version + '. The original stays on record.') : null}
         {c.flags.delivery ? banner('ok', DELIVERY_TITLE, DELIVERY_BODY) : null}
         {c.flags.notOnSheet ? banner('warn', 'Not on the stock sheet', 'The office will see this flagged.') : null}
@@ -671,6 +672,7 @@ export function Sign() {
   const [hasTheirs, setHasTheirs] = useState(false);
   const [hasRelease, setHasRelease] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { user } = useSession();
   const preview = new URLSearchParams(loc.search).get('preview') === 'draft' || isPreview();
   if (x.check === undefined) return <Loading />;
   if (!x.check) return <Gone />;
@@ -685,6 +687,38 @@ export function Sign() {
      condition; the release note closes the sale and hands the trailer over as theirs. */
   const sale = isSaleOut(c);
   const forWho = c.customer ? c.customer : 'the customer';
+  /* From the business (18 Dec): "Sign now, do the full check later". At the drop-off both sign and the check is saved,
+     not sent; it waits in Unfinished. Back at the yard, only the employee signs again, at the end. */
+  const first = c.signLater === 'signing', last = c.signLater === 'waiting';
+  async function saveFirst() {
+    if (busy) return;
+    const away = !!c.customerNotPresent;
+    const sig = ours.current?.data() || null, sig2 = away ? null : theirs.current?.data() || null;
+    const sig3 = away || !sale ? null : release.current?.data() || null;
+    if (!sig || (!away && (!sig2 || !theirName || (sale && !sig3)))) return;
+    setBusy(true);
+    const now = new Date().toISOString();
+    await x.update((d) => {
+      d.signature = null; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now;
+      d.signLater = 'waiting'; d.dropOff = { at: now, by: c.userName, signature: sig };
+    });
+    buzz('long');
+    nav('/check/' + c.id + '/saved', { replace: true });
+  }
+  async function sendLast() {
+    if (busy) return;
+    const sig = ours.current?.data() || null;
+    if (!sig || !user) return;
+    setBusy(true);
+    const now = new Date().toISOString();
+    const owed = photosOwed(c, x.cfg, x.photos);
+    /* Whoever finishes it is who checked it, and their signature replaces the one at the drop-off. */
+    await x.update((d) => { d.photosLater = owed.length > 0; d.photosMissing = owed; d.signature = sig; d.signedAt = now; d.signLater = 'done'; d.userId = user.personId; d.userName = user.name; d.userRole = user.roleName; });
+    const latest = await db.checks.get(c.id);
+    if (latest) await queueSend(latest);
+    buzz('long');
+    nav('/check/' + c.id + '/sent', { replace: true });
+  }
   async function send() {
     if (busy) return;
     const away = !!c.customerNotPresent;
@@ -694,29 +728,36 @@ export function Sign() {
     setBusy(true);
     const now = new Date().toISOString();
     const owed = photosOwed(c, x.cfg, x.photos);
-    await x.update((d) => { d.photosLater = owed.length > 0; d.photosMissing = owed; d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now; });
+    await x.update((d) => {
+      d.photosLater = owed.length > 0; d.photosMissing = owed; d.signature = sig; d.signedAt = now; d.customerSignature = sig2; d.releaseSignature = sig3; d.customerSignedName = away ? '' : theirName; d.customerSignedAt = away ? null : now;
+      /* Unfinished checks are shared: whoever finishes and signs it is who checked it. */
+      if (user) { d.userId = user.personId; d.userName = user.name; d.userRole = user.roleName; }
+    });
     const latest = await db.checks.get(c.id);
     if (latest) await queueSend(latest);
     buzz('long');
     nav('/check/' + c.id + '/sent', { replace: true });
   }
-  const left = !has ? 'Sign in your box to send' : c.customerNotPresent ? '' : !theirName ? 'Type their name to send' : !hasTheirs ? Party + ' signs to send' : sale && !hasRelease ? 'Customer signs the release note to send' : '';
+  const toDo = first ? 'save' : 'send';
+  const left = last ? (!has ? 'Sign in your box to send' : '') : !has ? 'Sign in your box to ' + toDo : c.customerNotPresent ? '' : !theirName ? 'Type their name to ' + toDo : !hasTheirs ? Party + ' signs to ' + toDo : sale && !hasRelease ? 'Customer signs the release note to ' + toDo : '';
   return (
     <div style={css(screen)}>
       {topbar('Sign', { sub: fleetTag(c) + ' · ' + dirWord(c.direction), save: x.save, prog: missing.length ? x.pr.pct : 100, progLabel: missing.length ? x.pr.done + ' of ' + x.pr.total + ' steps' : 'All steps done', onBack: () => nav('/check/' + c.id) })}
       {scroll(<>
         {missing.length ? banner('err', missing.length + (missing.length === 1 ? ' thing left' : ' things left') + ' before you can send', missing.slice(0, 3).map((m) => m.text).join('. ') + '.', 'Show me', () => nav('/check/' + c.id + '/review')) : null}
+        {first ? banner('info', 'Signatures now, full check later', 'You and the ' + party + ' sign now. The check is saved to Unfinished for anyone to finish.') : null}
         {head('You')}
-        <div style={css('font-size:17px;line-height:1.45')}>I&rsquo;ve checked this trailer and the record is right.</div>
+        {last ? <div style={css('font-size:17px;line-height:1.45')}>You signed at the start alongside the customer, this signature is you, the STC employee, confirming the full check is now complete and will replace your initial one. The customer&rsquo;s original signature will remain on the check sheet.</div>
+          : <div style={css('font-size:17px;line-height:1.45')}>{first ? 'This trailer was handed over and the record so far is right.' : <>I&rsquo;ve checked this trailer and the record is right.</>}</div>}
         <SigPad label="Sign here with your finger" api={ours} onChange={setHas} />
-        <div style={css('font-size:16px')}><b>{c.userName}</b> &middot; {c.userRole.replace(' staff', '')} &middot; {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {time(new Date())}</div>
-        {head(Party)}
-        <button type="button" role="checkbox" aria-checked={!!c.customerNotPresent} className="k-tap k-reset" onClick={() => { setHasTheirs(false); setHasRelease(false); x.update((d) => { d.customerNotPresent = !d.customerNotPresent; }); }}
+        <div style={css('font-size:16px')}><b>{last && user ? user.name : c.userName}</b> &middot; {(last && user ? user.roleName : c.userRole).replace(' staff', '')} &middot; {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {time(new Date())}</div>
+        {last ? null : head(Party)}
+        {last ? null : <button type="button" role="checkbox" aria-checked={!!c.customerNotPresent} className="k-tap k-reset" onClick={() => { setHasTheirs(false); setHasRelease(false); x.update((d) => { d.customerNotPresent = !d.customerNotPresent; }); }}
           style={css('min-height:56px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;background:' + W + ';border:2px solid ' + (c.customerNotPresent ? G : '#A3A39D') + ';color:' + N + ';text-align:left')}>
           <span style={css('flex:none;width:28px;height:28px;border-radius:6px;border:3px solid ' + (c.customerNotPresent ? G : N) + ';background:' + (c.customerNotPresent ? G : W) + ';display:flex;align-items:center;justify-content:center;box-sizing:border-box')}>{c.customerNotPresent ? ic('tick', 18, W, 3) : null}</span>
           <span style={css('font-size:15px;font-weight:600;line-height:1.2')}>Nobody here to sign</span>
-        </button>
-        {c.customerNotPresent ? null : <>
+        </button>}
+        {c.customerNotPresent || last ? null : <>
           <div style={css('font-size:15px;color:' + SU + ';line-height:1.45')}>Whoever is {c.direction === 'IN' ? 'handing it over' : 'collecting it'}. It may be a driver for {c.customer ? c.customer : 'the ' + party}.</div>
           <Field id="their-name" label="Name of the person signing" req value={c.customerSignedName || ''}
             onChange={(v) => x.update((d) => { d.customerSignedName = v; })} />
@@ -739,7 +780,66 @@ export function Sign() {
         ? btn(missing.length + (missing.length === 1 ? ' thing left' : ' things left'), 'p', { onClick: () => nav('/check/' + c.id + '/review') })
         : preview ? btn('Send inspection', 'dis', { ic: 'send', title: 'This is a preview of a draft checklist. Nothing is sent.' })
           : left ? btn(left, 'dis', { ic: 'sign', title: left })
-            : btn(busy ? 'Sending' : 'Send inspection', 'ok', { ic: 'send', loading: busy, onClick: send }))}
+            : first ? btn(busy ? 'Saving' : 'Save signatures', 'ok', { ic: 'tick', loading: busy, onClick: saveFirst })
+              : btn(busy ? 'Sending' : 'Send inspection', 'ok', { ic: 'send', loading: busy, onClick: last ? sendLast : send }))}
+    </div>
+  );
+}
+
+/* ---------------- Signatures saved, full check later (from the business, 18 Dec) ---------------- */
+/** After "Sign now, do the full check later": the check is saved to Unfinished, not sent. The person can still pass
+    the signatures-only check sheet to the team, as they send checks now. */
+export function Saved() {
+  const x = useInspection();
+  const nav = useNavigate();
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [err, setErr] = useState(false);
+  const [dl, setDl] = useState(false);
+  const [share, setShare] = useState<null | 'shared' | 'cancelled' | 'unsupported' | 'error'>(null);
+  useEffect(() => {
+    const c = x.check;
+    if (!c || c.signLater !== 'waiting') return;
+    let on = true;
+    (async () => {
+      try {
+        const out = await import('../lib/output');
+        const f = await out.outputFiles(c, x.cfg, [], async () => new Blob());
+        if (on) setPdf(f.pdf);
+      } catch { if (on) setErr(true); }
+    })();
+    return () => { on = false; };
+  }, [x.check?.id, x.check?.signLater]); // eslint-disable-line
+  if (x.check === undefined) return <Loading />;
+  if (!x.check) return <Gone />;
+  const c = x.check;
+  if (c.signLater !== 'waiting') { nav('/check/' + c.id, { replace: true }); return null; }
+  async function download() {
+    if (!pdf) return;
+    const out = await import('../lib/output');
+    out.downloadFile(pdf, pdf.name); setDl(true); buzz('double');
+  }
+  async function email() {
+    if (!pdf) return;
+    try { const out = await import('../lib/output'); setShare(await out.shareCheck(c, x.cfg, [pdf])); } catch { setShare('error'); }
+  }
+  return (
+    <div style={css(screen + ';overflow-y:auto')}>
+      <div style={css('flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:max(24px, env(safe-area-inset-top, 0px)) 24px 24px;background:' + G + ';color:#fff;text-align:center')}>
+        <span style={css('width:110px;height:110px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center')}>{ic('tick', 70, G, 3.4)}</span>
+        <div style={css('font-family:' + PT + ';font-weight:800;font-size:30px;letter-spacing:-0.03em')} role="status">Signatures saved</div>
+        <div style={css('font-size:18px;line-height:1.45')}>{fleetTag(c)} &middot; {dirWord(c.direction)}</div>
+        <div style={css('font-size:17px;line-height:1.45;max-width:420px')}>The check is now saved to the <b>Unfinished</b> tab, ready for somebody to come back to it and do the full check.</div>
+      </div>
+      {footer(<>
+        {dl ? banner('ok', 'Downloaded', <>Saved to this phone&rsquo;s Downloads as <b style={{ overflowWrap: 'anywhere' }}>{pdf?.name}</b>.</>)
+          : banner('info', 'Signatures-only check sheet', 'Send this to the team as you do now. It has the signatures and the trailer details; everything else says “Not carried out yet”.')}
+        {err ? banner('err', 'The check sheet couldn’t be made', 'The signatures are saved. Try again from Unfinished.') : null}
+        {share === 'unsupported' ? banner('warn', 'This phone can’t share files from here', 'Use Download instead.') : null}
+        {btn(pdf ? (dl ? 'Download again' : 'Download the signatures-only check sheet') : 'Making the check sheet', 'p', { ic: pdf ? 'down' : undefined, loading: !pdf && !err, onClick: download })}
+        {pdf ? btn('Email or share the signatures-only check sheet', 's', { ic: 'send', onClick: email }) : null}
+        {btn('Start another check', 's', { ic: 'plus', onClick: () => nav('/new') })}
+        {btn('Done', 'g', { h: 56, onClick: () => nav('/') })}
+      </>)}
     </div>
   );
 }

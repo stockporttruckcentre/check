@@ -145,3 +145,11 @@ If nobody has downloaded a sent check a day after it was sent, it is posted to t
 ## Back to email (18 Dec)
 
 From the business: the Teams group didn't work for the office, so checks go to the office by email again. The Teams post on sending is switched off (trigger `checks_teams` disabled) and so are the retry and reminder jobs (`teams-retry`, `teams-remind` unscheduled). The phone's final screen leads with Download the check and Email or share it again. The Teams code, the download link and History's To download list stay in place, unused by the yard, so they can be switched back on.
+
+## Sign now, do the full check later (18 Dec)
+
+From the business, for busy spells: after the trailer is picked, the app asks "Full check now" or "Sign now, do the full check later". The second takes the customer step and the signatures only (`signLater: 'signing'`). Saving them does not send the check: it shows a green "Signatures saved" screen with the signatures-only check sheet to download or email, and the check waits in Unfinished as "Signatures taken, checks not complete" (`signLater: 'waiting'`, the employee's first signature kept in `dropOff`). Every part of that sheet except the details and the signatures says "Not carried out yet". Anyone then opens it from Unfinished and does the check as normal; at the end only the employee signs, with the wording from the business, and that signature replaces the first one. The customer's signature from the drop-off stays. The completed sheet notes when the signatures were taken and who did the full check.
+
+It is offered only while the hidden `signLater` setting is on (`{"on": true, "until": ...}` in `settings`). It is not in the office area: it is switched on and off on request.
+
+Unfinished is shared: everyone who does checks sees everyone's unfinished checks, from any phone, and can carry one on and send it (migration 024). Whoever finishes and signs a check is who checked it.

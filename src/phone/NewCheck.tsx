@@ -10,7 +10,7 @@ import { db, kvGet } from '../lib/db';
 import { findExact, findStarting, findClose, repName, isMine, normKey, type Found } from '../lib/trailers';
 import { useSession } from '../lib/session';
 import { DEFAULT_DEPOT, depots } from '../lib/depots';
-import { useConfig, getConfig } from '../lib/config';
+import { useConfig, getConfig, signLaterOn } from '../lib/config';
 import { DELIVERY_TITLE, DELIVERY_BODY, detectType, typeName, stcLabel, tailLiftFitted, rearDoorsFitted, motExpired, dirWord, steps as stepList, percent, lineName, lineText } from '../lib/check';
 import { dayMonYear, time, started } from '../lib/format';
 import { fill } from '../data/defaults';
@@ -101,7 +101,7 @@ const typedNo = (q: string) => { const v = q.trim().toUpperCase().replace(/\s+/g
 /** The stock sheet still has the trailer with the supplier: it has never reached us. */
 const atSupplier = (t: Trailer) => !!t.location && /supplier/i.test(t.location);
 
-type Stage = 'find' | 'flags' | 'notmine' | 'dup' | 'notfound' | 'nostc' | 'again' | 'soldbefore' | 'newstc';
+type Stage = 'find' | 'flags' | 'notmine' | 'dup' | 'notfound' | 'nostc' | 'again' | 'soldbefore' | 'newstc' | 'how';
 type Gate = 'soldbefore' | 'nostc' | 'again' | 'notmine' | 'flags';
 interface Last { at: string; by: string | null; ref: string | null; direction: Direction }
 
@@ -244,7 +244,14 @@ function Find() {
     await start(f.t, null, done);
   }
 
+  /* From the business (18 Dec): while it's switched on, every check in or out first asks whether to do the full check now,
+     or take the signatures now and do the full check later. */
+  const howFor = useRef<{ t: Trailer | null; typedType: TrailerTypeId | null; done: Last | null } | null>(null);
   async function start(t: Trailer | null, typedType: TrailerTypeId | null, done: Last | null = last) {
+    if (signLaterOn()) { howFor.current = { t, typedType, done }; setStage('how'); return; }
+    await make(t, typedType, done, false);
+  }
+  async function make(t: Trailer | null, typedType: TrailerTypeId | null, done: Last | null, later: boolean) {
     const id = uuid();
     const now = new Date().toISOString();
     const type = typedType || detectType(t, config);
@@ -287,6 +294,7 @@ function Find() {
       flags, configVersion: number, status: 'draft', version: 1, parentId: null,
       damageAnswer: null, pins: [], oldPins, nextPin: 1, items: {}, tyres: {}, readings: {}, readingNotes: {}, straps: null, seal: '', doorsLock: false, cleanliness: null,
       signature: null, signedAt: null, notes: '', createdAt: now, updatedAt: now, sentAt: null, currentStep: 'trailer', corrections: [],
+      signLater: later ? 'signing' : null,
     };
     await db.checks.put(c);
     nav('/check/' + id + '/trailer', { replace: true });
@@ -363,6 +371,24 @@ function Find() {
           {btn('I don’t know it', 's', { onClick: () => back(false, null) })}
           {btn('Back', 'g', { h: 56, onClick: () => setStage('soldbefore') })}
         </>, { onClose: () => setStage('soldbefore'), label: 'New STC number' })}
+      </div>
+    );
+  }
+
+  if (stage === 'how' && howFor.current) {
+    const h = howFor.current;
+    const label = h.t ? stcLabel(h.t.stc_no) : (cnum.trim() || chassis.trim() || typedNo(q)).toUpperCase();
+    return (
+      <div style={css(screen)}>
+        {bar}
+        {scroll(h.t ? trailerMatch({ t: h.t } as Found) : null, 'gap:10px')}
+        {sheet(<>
+          <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px;letter-spacing:-0.02em')}>{dirWord(direction)} {label}</div>
+          <div style={css('font-size:16px;line-height:1.45')}>Do the full check now, or take the signatures now and come back to do the full check later?</div>
+          {btn('Full check now', 'p', { onClick: () => { howFor.current = null; void make(h.t, h.typedType, h.done, false); } })}
+          {btn('Sign now, do the full check later', 's', { onClick: () => { howFor.current = null; void make(h.t, h.typedType, h.done, true); } })}
+          <div style={css('font-size:14px;color:' + MU + ';line-height:1.45')}>Sign now: the driver and you sign, and the check waits in Unfinished for anyone to finish.</div>
+        </>, { onClose: () => { howFor.current = null; setStage('find'); setPassed([]); }, label: 'Full check now or later' })}
       </div>
     );
   }
