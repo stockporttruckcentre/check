@@ -141,3 +141,7 @@ From the business: the office opens the card on a PC that isn't signed in to the
 From the business (email to staff, 16 Dec): the yard just finishes the check and reaches the green screen. It says "Sent to the office: the office has been told in Teams". Done is the main button; Download the check and Email or share it are still there for when they're needed. A download from that screen doesn't count as the office having the check.
 
 If nobody has downloaded a sent check a day after it was sent, it is posted to the Teams group again with an "Important: not downloaded yet" banner (migration 022, `teams_remind`, hourly at 17 minutes past). Each check is reminded once; test records are skipped.
+
+## Back to email (18 Dec)
+
+From the business: the Teams group didn't work for the office, so checks go to the office by email again. The Teams post on sending is switched off (trigger `checks_teams` disabled) and so are the retry and reminder jobs (`teams-retry`, `teams-remind` unscheduled). The phone's final screen leads with Download the check and Email or share it again. The Teams code, the download link and History's To download list stay in place, unused by the yard, so they can be switched back on.
