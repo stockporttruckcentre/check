@@ -15,7 +15,7 @@ import SignIn from './phone/SignIn';
 import { Pack } from './phone/Pack';
 import { Home, Unfinished, History, Me, TextSize, Storage, SentRecord, applyTextSize, screen } from './phone/Places';
 import { ChooseDirection, FindTrailer, ChooseLine } from './phone/NewCheck';
-import { Hub, Customer, Photos, Items, Tyres, Readings, Seals, Review, Sign, Sent } from './phone/Inspection';
+import { Hub, Customer, Photos, Items, Tyres, Readings, Seals, Review, Sign, Sent, Saved } from './phone/Inspection';
 import DamageStep from './phone/damage/DamageStep';
 import type { Check } from './data/types';
 import { dots, pinpad } from './kit/kit';
@@ -162,6 +162,7 @@ function Shell() {
         <Route path="/check/:id/review" element={<Review />} />
         <Route path="/check/:id/sign" element={<Sign />} />
         <Route path="/check/:id/sent" element={<Sent />} />
+        <Route path="/check/:id/saved" element={<Saved />} />
         <Route path="/check/:id/sending" element={<Sent />} />
         <Route path="/unfinished" element={<Unfinished />} />
         <Route path="/history" element={<History />} />

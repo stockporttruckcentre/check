@@ -132,7 +132,9 @@ async function syncDraft(id: string) {
   if (!navigator.onLine) return;
   const c = await db.checks.get(id);
   if (!c || c.status !== 'draft') return;
-  const u = await db.users.get(c.userId);
+  /* Unfinished checks are shared: a check somebody else started is saved with this phone's sign-in. */
+  const me = getSession().user;
+  const u = (await db.users.get(c.userId)) || (me ? await db.users.get(me.personId) : undefined);
   if (!u?.session) return;
   try {
     await pushParts(c, await clientFor(u), c.parentId ? 'reopened' : 'draft', false);
@@ -194,8 +196,9 @@ export async function pullMine() {
   /* Changes made here with no signal go up now. */
   const behind = await db.checks.filter((c) => c.status === 'draft' && c.userId === u.personId && (!c.syncedAt || c.syncedAt < c.updatedAt)).toArray();
   behind.forEach((c) => syncDraftSoon(c.id));
-  /* Drafts here that the office had: finished or deleted somewhere else? */
-  const mine = await db.checks.filter((c) => c.status === 'draft' && c.userId === u.personId && !!c.syncedAt).toArray();
+  /* Drafts here that the office had: finished or deleted somewhere else? Unfinished checks are shared (from the
+     business, 18 Dec), so this goes for anyone's draft on this phone, not only this person's. */
+  const mine = await db.checks.filter((c) => c.status === 'draft' && !!c.syncedAt).toArray();
   if (!mine.length || !(await liveSession())) return;
   const { data: there, error } = await supabase.from('checks').select('id, status, ref, sent_at, data').in('id', mine.map((c) => c.id));
   if (error) return;
@@ -203,7 +206,7 @@ export async function pullMine() {
   for (const c of mine) {
     const x = byId.get(c.id);
     if (!x) { await db.photos.where('checkId').equals(c.id).modify({ removedAt: now }); await db.checks.delete(c.id); continue; }
-    if (x.status === 'sent') await db.checks.put({ ...(x.data as Check), id: c.id, status: 'sent', ref: x.ref, sentAt: x.sent_at, userId: u.personId });
+    if (x.status === 'sent') await db.checks.put({ ...(x.data as Check), id: c.id, status: 'sent', ref: x.ref, sentAt: x.sent_at, userId: (x.data as Check).userId || u.personId });
   }
 }
 async function pullPhotos(checkId: string) {
@@ -273,4 +276,31 @@ export function startSync() {
   setInterval(() => { if (navigator.onLine) kick(); }, 120000);
   kick();
   void pullAll();
+}
+
+/* ---------------- Shared unfinished checks (from the business, 18 Dec) ---------------- */
+export interface SharedDraft { id: string; stcNo: string; cNo: string | null; direction: 'IN' | 'OUT'; customer: string; userName: string; signLater: string | null; trailerType: string; createdAt: string; updatedAt: string; configVersion: number }
+/** Every unfinished check the office has, from anyone on any phone. Needs signal. */
+export async function listSharedDrafts(): Promise<SharedDraft[]> {
+  const { data, error } = await supabase.from('checks')
+    .select('id, stcNo:stc_no, cNo:c_no, direction, customer, created_at, updated_at, config_version, userName:data->>userName, signLater:data->>signLater, trailerType:data->>trailerType')
+    .eq('status', 'draft').is('deleted_at', null).order('updated_at', { ascending: false }).limit(200);
+  if (error) throw error;
+  return (data || []).map((r) => {
+    const x = r as unknown as Record<string, string | number | null>;
+    return { id: x.id as string, stcNo: (x.stcNo as string) || '', cNo: (x.cNo as string) || null, direction: x.direction as 'IN' | 'OUT', customer: (x.customer as string) || '',
+      userName: (x.userName as string) || '', signLater: (x.signLater as string) || null, trailerType: (x.trailerType as string) || '', createdAt: x.created_at as string, updatedAt: x.updated_at as string, configVersion: Number(x.config_version) || 1 };
+  });
+}
+/** Bring someone's unfinished check onto this phone, with its photos, so it can be carried on here. */
+export async function takeDraft(id: string): Promise<boolean> {
+  const { data, error } = await supabase.from('checks').select('id, data, status').eq('id', id).maybeSingle();
+  if (error || !data || data.status !== 'draft') return false;
+  const remote = data.data as Check;
+  const local = await db.checks.get(id);
+  if (!local || (local.updatedAt || '') < (remote.updatedAt || '')) {
+    await db.checks.put({ ...remote, id, status: 'draft', syncedAt: new Date().toISOString() });
+  }
+  await pullPhotos(id);
+  return true;
 }

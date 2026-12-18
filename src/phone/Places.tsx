@@ -12,7 +12,7 @@ import { useSession, signOut, lockPhone, perms, signInAgain } from '../lib/sessi
 import { isShared } from '../lib/shared';
 import { checkZip, downloadZip } from '../lib/checkFiles';
 import { useConfig, configFor } from '../lib/config';
-import { useSync, kick, pullAll } from '../lib/sync';
+import { useSync, kick, pullAll, listSharedDrafts, takeDraft, type SharedDraft } from '../lib/sync';
 import { supabase } from '../lib/supabase';
 import { steps as stepList, percent, fleetTag, dirWord, typeName, stcLabel } from '../lib/check';
 import { greeting, time, when, num, started } from '../lib/format';
@@ -97,30 +97,61 @@ export function Home() {
 export function Unfinished() {
   const go = useNav();
   const nav = useNavigate();
-  const { user } = useSession();
-  const list = useMyChecks().filter((c) => c.status === 'draft');
-  const mine = list.filter((c) => c.userId === user?.personId);
+  const online = useOnline();
+  /* From the business (18 Dec): unfinished checks are shared. This phone's own, plus everyone else's from the office. */
+  const [local, setLocal] = useState<Check[]>([]);
+  useEffect(() => {
+    const s = liveQuery(() => db.checks.filter((c) => c.status === 'draft').toArray()).subscribe((all) => setLocal(all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))));
+    return () => s.unsubscribe();
+  }, []);
+  const [others, setOthers] = useState<SharedDraft[] | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!online) { setOthers([]); return; }
+    listSharedDrafts().then(setOthers, () => setOthers([]));
+  }, [online]);
+  const here = new Set(local.map((c) => c.id));
+  const away = (others || []).filter((d) => !here.has(d.id));
+  async function open(id: string) {
+    setErr(''); setOpening(id);
+    const ok = await takeDraft(id).catch(() => false);
+    setOpening(null);
+    if (ok) nav('/check/' + id); else setErr('That check couldn’t be opened. Someone may have just finished it.');
+  }
+  const tag = (later: string | null | undefined) => later === 'waiting' ? badge('SIGNATURES TAKEN, CHECKS NOT COMPLETE', 'warn') : badge('UNFINISHED', 'draft');
+  const total = local.length + away.length;
   return (
     <div style={css(screen)}>
       {topbar('Unfinished', { back: false })}
-      {scroll(list.length
-        ? <>{list.map((c) => {
-            const p = progressOf(c);
-            const cfg = configFor(c.configVersion);
-            return <div key={c.id}>{card(<>
-              <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center')}>{badge('UNFINISHED', 'draft')}<span style={css('font-size:14px;color:' + MU)}>Started {started(c.createdAt)}</span></div>
-              <div style={css('display:flex;align-items:center;gap:12px;margin-top:14px')}>{fleet(fleetTag(c))}<div style={css('font-weight:700;font-size:17px')}>{dirWord(c.direction)} &middot; {typeName(c.trailerType, cfg).replace('Curtainsider', 'Curtainsider')}</div></div>
-              {c.userId !== user?.personId ? <div style={css('font-size:14px;color:' + MU + ';margin-top:8px')}>Started by {c.userName}</div> : null}
-              {progbar(p.pct, p.done + ' of ' + p.total + ' steps')}
-              <div style={css('margin-top:14px')}>{btn('Carry on', 'p', { h: 56, onClick: () => nav('/check/' + c.id) })}</div>
-            </>, 'padding:18px')}</div>;
-          })}</>
+      {scroll(total
+        ? <>
+            {err ? banner('err', err) : null}
+            {local.map((c) => {
+              const p = progressOf(c);
+              const cfg = configFor(c.configVersion);
+              return <div key={c.id}>{card(<>
+                <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap')}>{tag(c.signLater)}<span style={css('font-size:14px;color:' + MU)}>Started {started(c.createdAt)}</span></div>
+                <div style={css('display:flex;align-items:center;gap:12px;margin-top:14px')}>{fleet(fleetTag(c))}<div style={css('font-weight:700;font-size:17px')}>{dirWord(c.direction)} &middot; {typeName(c.trailerType, cfg)}</div></div>
+                <div style={css('font-size:14px;color:' + MU + ';margin-top:8px')}>{[c.customer, 'Started by ' + c.userName].filter(Boolean).join(' · ')}</div>
+                {c.signLater === 'waiting' ? null : progbar(p.pct, p.done + ' of ' + p.total + ' steps')}
+                <div style={css('margin-top:14px')}>{btn(c.signLater === 'waiting' ? 'Do the full check' : 'Carry on', 'p', { h: 56, onClick: () => nav('/check/' + c.id) })}</div>
+              </>, 'padding:18px')}</div>;
+            })}
+            {away.map((d) => <div key={d.id}>{card(<>
+              <div style={css('display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap')}>{tag(d.signLater)}<span style={css('font-size:14px;color:' + MU)}>Started {started(d.createdAt)}</span></div>
+              <div style={css('display:flex;align-items:center;gap:12px;margin-top:14px')}>{fleet(d.cNo || stcLabel(d.stcNo))}<div style={css('font-weight:700;font-size:17px')}>{dirWord(d.direction)} &middot; {typeName(d.trailerType as Check['trailerType'], configFor(d.configVersion))}</div></div>
+              <div style={css('font-size:14px;color:' + MU + ';margin-top:8px')}>{[d.customer, 'Started by ' + d.userName + ' on another phone'].filter(Boolean).join(' · ')}</div>
+              <div style={css('margin-top:14px')}>{btn(opening === d.id ? 'Opening' : d.signLater === 'waiting' ? 'Do the full check' : 'Carry on', 'p', { h: 56, loading: opening === d.id, onClick: () => open(d.id) })}</div>
+            </>, 'padding:18px')}</div>)}
+            {!online ? banner('off', 'No signal', 'Only checks on this phone are shown. Unfinished checks from other phones show when there’s signal.') : null}
+          </>
         : <div style={css('flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:20px')}>
             {sg('done', 56)}
             <div style={css('font-family:' + PT + ';font-weight:800;font-size:22px')}>Nothing unfinished</div>
-            <div style={css('font-size:16px;color:' + MU + ';line-height:1.45')}>Any check you leave part way through will wait here.</div>
+            <div style={css('font-size:16px;color:' + MU + ';line-height:1.45')}>Any check left part way through, by anyone, will wait here.</div>
           </div>)}
-      {bnav(2, { go, unfinished: mine.length })}
+      {bnav(2, { go, unfinished: total })}
     </div>
   );
 }

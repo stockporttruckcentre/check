@@ -669,6 +669,15 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   const ensure = async (h: number) => { if (f.y + h > LIMIT) await f.newPage(); };
 
   await header(doc, c);
+  /* From the business (18 Dec): "Sign now, do the full check later". Until the full check is done, the sheet has the
+     details and the signatures, and every part of the check says it hasn't been carried out yet. */
+  const pending = c.signLater === 'waiting';
+  const NOT_YET = 'Not carried out yet';
+  const notYet = () => {
+    font(doc, 'b', true, 9, A);
+    doc.text(NOT_YET, mm(X0), mm(base(f.y, lh('b', 9), 9)));
+    f.y += lh('b', 9) + GAP;
+  };
 
   /* ---- Details, then the readings in the same cells ---- */
   f.y = grid(doc, [
@@ -690,10 +699,12 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   reads.push({ label: 'Seal number', value: c.seal || '' });
   reads.push({ label: 'Doors lock', value: c.doorsLock ? 'Yes' : 'No' });
   reads.push({ label: 'Cleanliness', value: c.cleanliness || '' });
+  if (pending) reads.splice(0, reads.length, { label: 'Readings, seals and cleanliness', value: NOT_YET });
   f.y = grid(doc, reads, X0, f.y, CW, Math.min(5, reads.length), 3, 0, { semi: true, fit: true }) + GAP;
 
   /* ---- Still needed, from the business: newly-purchased stock has no STC number yet, and its photos may come later ---- */
   const owed: string[] = [];
+  if (pending) owed.push('Signatures only. Taken at drop-off on ' + dateTime(c.dropOff?.at || when(c)) + '. The full check hasn’t been carried out yet and is to follow.');
   /* From the business: a trailer we sold and have bought back says what its STC number was, and whether it's kept. */
   if (c.rebought) owed.push(reboughtNote(c));
   else if (noStc(c)) owed.push('STC number needed. This trailer hasn’t got one yet: head office to give it one.');
@@ -712,7 +723,8 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
 
   /* ---- General checks, in three columns (from the business, so the sheet fits one page) ---- */
   let left = await heading(doc, 'General checks', f.y) + 6;
-  const items = itemsFor(c, config);
+  const items = pending ? [] : itemsFor(c, config);
+  if (pending) { f.y = left; notYet(); left = f.y; }
   const COLS = 3, COL_GAP = 16;
   const half = Math.ceil(items.length / COLS);
   const ROW = 12, SUBW = (CW - COL_GAP * (COLS - 1)) / COLS;
@@ -735,19 +747,20 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     bd(doc);
     hline(doc, x, x + SUBW, y + ROW);
   });
-  f.y = left + half * ROW + GAP;
+  if (!pending) f.y = left + half * ROW + GAP;
 
   /* ---- Tyres, from above ---- */
   f.y = (await heading(doc, 'Tyres', f.y)) + 2;
-  f.y = (await tyreBand(doc, c, config, f.y)) + GAP;
+  if (pending) { f.y += GAP - 2; notYet(); } else f.y = (await tyreBand(doc, c, config, f.y)) + GAP;
 
   /* ---- Damage ---- */
   await ensure(lh('p', 12) + 4 + GAP + 20);
   const damageTop = f.y;
   f.y = (await heading(doc, 'Damage', f.y)) + GAP;
-  const live = livePins(c);
-  const old = [...c.oldPins].sort((a, b) => a.letter.localeCompare(b.letter));
-  if (!live.length && !old.length) {
+  const live = pending ? [] : livePins(c);
+  const old = pending ? [] : [...c.oldPins].sort((a, b) => a.letter.localeCompare(b.letter));
+  if (pending) notYet();
+  else if (!live.length && !old.length) {
     font(doc, 'b', true, 9, N);
     doc.text('No damage', mm(X0), mm(base(f.y, lh('b', 9), 9)));
     f.y += lh('b', 9) + GAP;
@@ -816,6 +829,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
   if (c.notes && c.notes.trim()) extra.push([{ t: 'Notes', bold: true }, { t: c.notes.trim() }]);
   if (c.version > 1 && c.reopenReason) extra.push([{ t: 'Reopened v' + c.version, bold: true }, { t: c.reopenReason }]);
   c.corrections.forEach((x) => extra.push([{ t: 'Correction', bold: true }, { t: dateTime(x.at) + ', ' + x.by + ': ' + x.text }]));
+  if (c.dropOff && !pending) extra.push([{ t: 'Signed first', bold: true }, { t: 'Signatures taken at drop-off on ' + dateTime(c.dropOff.at) + ' (' + c.dropOff.by + '). Full check done ' + (c.signedAt ? dateTime(c.signedAt) : '') + ' by ' + c.userName + ', whose signature replaces the one at drop-off.' }]);
   if (extra.length) {
     await ensure(16 * 2);
     await table(f, [{ t: '' }, { t: '' }], extra, X0, CW, [90, CW - 91]);
@@ -851,7 +865,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
      when sit beside each box, and the customer's name and our depot are already in the details above. */
   const party = c.customerSignature || c.customerSignedName || c.customerNotPresent;
   if (!party) {
-    await sigRow('STC signature', c.signature, [
+    await sigRow('STC signature', c.signature || (pending ? c.dropOff?.signature : null), [
       { label: 'Signed by', value: c.userName },
       { label: 'Role and site', value: [c.userRole, c.siteName].filter(Boolean).join(', ') },
       { label: 'Signed', value: c.signedAt ? dateTime(c.signedAt) : '' },
@@ -870,7 +884,7 @@ export async function buildPdf(c: Check, config: Config, opts: PdfOptions = {}):
     const rowH = Math.max(hOf(ours), hOf(theirs));
     let x = X0;
     for (const [title, img, cells] of [
-      ['STC signature', c.signature, ours],
+      ['STC signature', c.signature || (pending ? c.dropOff?.signature : null), ours],
       [partyLabel(c) + ' signature', c.customerNotPresent ? null : c.customerSignature, theirs],
     ] as [string, string | null | undefined, GridCell[]][]) {
       sigBox(title, img, x, BOX, rowH);

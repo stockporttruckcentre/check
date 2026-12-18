@@ -38,6 +38,7 @@ export async function refreshConfig() {
   for (const r of settings.data || []) {
     if (r.key === 'photo') s.photo = { ...s.photo, ...(r.value as object) };
     if (r.key === 'records') s.records = { ...s.records, ...(r.value as object) };
+    if (r.key === 'signLater') s.signLater = r.value as SystemSettings['signLater'];
   }
   const versions = { ...state.versions };
   if (live.data) versions[live.data.number] = { ...DEFAULT_CONFIG, ...(live.data.config as Config) };
@@ -78,4 +79,10 @@ export async function loadPreview() {
   const cfg = { ...DEFAULT_CONFIG, ...(data.config as Config) };
   set({ number: data.number, config: cfg, versions: { ...state.versions, [data.number]: cfg } });
   return true;
+}
+
+/** "Sign now, do the full check later" is offered while the hidden switch is on and before its end date. */
+export function signLaterOn(): boolean {
+  const s = state.settings.signLater;
+  return !!s?.on && (!s.until || Date.now() < new Date(s.until).getTime());
 }
